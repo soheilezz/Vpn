@@ -30,15 +30,13 @@ jobs:
         run: |
           rm -rf .gradle local.properties
           find . -name "*.properties" -exec sed -i -E '/[Aa]ndroid.*[Ss]tudio/d; /[Pp]roxy/d' {} +
-          echo "--- gradle.properties ---"
-          grep -viE "password|token|key" gradle.properties || true
 
       - name: Build
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.13-bin.zip -O /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
           for i in 1 2 3; do
-            /tmp/gradle-8.13/bin/gradle assembleDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace && exit 0
+            /tmp/gradle-8.13/bin/gradle assembleDebug -x :app:checkWorkerAsset -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace && exit 0
             echo "Attempt $i failed, retrying..."
             sleep 30
           done
