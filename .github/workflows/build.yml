@@ -26,6 +26,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Remove Windows paths
+        run: |
+          sed -i '/^org\.gradle\.java\.home/d' gradle.properties
+          rm -f local.properties
+
       - name: Build
         run: |
           if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
