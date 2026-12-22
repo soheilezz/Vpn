@@ -1,49 +1,66 @@
-name: Build APK
-
+name: Build SoliVPN
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Tag or branch of mlmvpn_android"
+      repo:
+        default: "mlmvpn/mlmvpn_android"
         required: true
-        default: "v1.2.45"
-
+      ref:
+        default: "v1.2.49"
+        required: true
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Get source
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
-          repository: mlmvpn/mlmvpn_android
+          repository: ${{ inputs.repo }}
           ref: ${{ inputs.ref }}
           lfs: true
           submodules: recursive
-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Clean developer settings
+      - name: Brand as SoliVPN
         run: |
           rm -rf .gradle local.properties
           find . -name "*.properties" -exec sed -i -E '/[Aa]ndroid.*[Ss]tudio/d; /[Pp]roxy/d' {} +
-
+          python3 - <<'EOF'
+          import re, pathlib
+          main = pathlib.Path("app/src/main")
+          (main/"res/drawable").mkdir(parents=True, exist_ok=True)
+          (main/"res/drawable/soli_icon.xml").write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <path android:fillColor="#5B3DF5" android:pathData="M0,0h108v108h-108z"/>
+          <path android:strokeColor="#FFFFFF" android:strokeWidth="10" android:strokeLineCap="round" android:pathData="M69,38C61,28 39,30 39,43C39,58 69,50 69,66C69,80 46,82 37,71"/>
+          </vector>''')
+          m = main/"AndroidManifest.xml"
+          def fix(t):
+              s = t.group(0)
+              for k, v in (("label","SoliVPN"),("icon","@drawable/soli_icon"),("roundIcon","@drawable/soli_icon")):
+                  s = re.sub(rf'android:{k}="[^"]*"', f'android:{k}="{v}"', s)
+              return s
+          m.write_text(re.sub(r'<application\b[^>]*>', fix, m.read_text()))
+          for f in main.glob("res/values*/strings.xml"):
+              f.write_text(re.sub(r'(<string name="app_name"[^>]*>)[^<]*', r'\1SoliVPN', f.read_text()))
+          EOF
       - name: Build
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.13-bin.zip -O /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
           for i in 1 2 3; do
-            /tmp/gradle-8.13/bin/gradle assembleDebug -x :app:checkWorkerAsset -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace && exit 0
-            echo "Attempt $i failed, retrying..."
+            /tmp/gradle-8.13/bin/gradle assembleDebug -x :app:checkWorkerAsset -Dorg.gradle.java.home="$JAVA_HOME" && exit 0
             sleep 30
           done
           exit 1
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apk
-          path: app/build/outputs/apk/**/*.apk
-          if-no-files-found: error
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find app/build/outputs/apk -name "*arm64-v8a*.apk" | head -n 1)
+          [ -z "$APK" ] && APK=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          cp "$APK" SoliVPN-arm64.apk
+          gh release create "solivpn-${{ github.run_number }}" SoliVPN-arm64.apk --repo "${{ github.repository }}" --title "SoliVPN ${{ github.run_number }}" --notes "Based on ${{ inputs.repo }} @ ${{ inputs.ref }} (GPL-3.0, original work by mlmvpn)"
