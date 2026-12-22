@@ -28,19 +28,16 @@ jobs:
 
       - name: Remove Windows paths
         run: |
-          sed -i '/^org\.gradle\.java\.home/d' gradle.properties
-          rm -f local.properties
+          rm -rf .gradle local.properties
+          echo "--- before ---"
+          grep -rniE "android.*studio" --include="*.properties" . || true
+          find . -name "*.properties" -exec sed -i -E '/[Aa]ndroid.*[Ss]tudio/d' {} +
 
       - name: Build
         run: |
-          if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            wget -q https://services.gradle.org/distributions/gradle-8.13-bin.zip -O /tmp/gradle.zip
-            unzip -q /tmp/gradle.zip -d /tmp
-            /tmp/gradle-8.13/bin/gradle assembleDebug --stacktrace
-          fi
+          wget -q https://services.gradle.org/distributions/gradle-8.13-bin.zip -O /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.13/bin/gradle assembleDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
