@@ -62,9 +62,8 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk -name "*arm64-v8a*.apk" | head -n 1)
           [ -z "$APK" ] && APK=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
-          cp "$APK" big.apk
-          zip -q -d big.apk 'lib/armeabi-v7a/*' 'lib/x86/*' 'lib/x86_64/*' || true
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          $BT/zipalign -f -p 4 big.apk SoliVPN-arm64.apk
-          $BT/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android SoliVPN-arm64.apk
-          gh release create "solivpn-${{ github.run_number }}" SoliVPN-arm64.apk --repo "${{ github.repository }}" --title "SoliVPN ${{ github.run_number }}" --notes "Based on ${{ inputs.repo }} @ ${{ inputs.ref }} (GPL-3.0, original work by mlmvpn). Size: $(du -h SoliVPN-arm64.apk | cut -f1)"
+          cp "$APK" SoliVPN-arm64.apk
+          echo "Based on ${{ inputs.repo }} @ ${{ inputs.ref }} (GPL-3.0, original work by mlmvpn)" > notes.txt
+          echo "Size: $(du -h SoliVPN-arm64.apk | cut -f1)" >> notes.txt
+          unzip -l SoliVPN-arm64.apk | awk '$1 > 3000000 {print "-", int($1/1000000), "MB", $4}' >> notes.txt
+          gh release create "solivpn-${{ github.run_number }}" SoliVPN-arm64.apk --repo "${{ github.repository }}" --title "SoliVPN ${{ github.run_number }}" --notes-file notes.txt
