@@ -26,18 +26,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Remove Windows paths
+      - name: Clean developer settings
         run: |
           rm -rf .gradle local.properties
-          echo "--- before ---"
-          grep -rniE "android.*studio" --include="*.properties" . || true
-          find . -name "*.properties" -exec sed -i -E '/[Aa]ndroid.*[Ss]tudio/d' {} +
+          find . -name "*.properties" -exec sed -i -E '/[Aa]ndroid.*[Ss]tudio/d; /[Pp]roxy/d' {} +
+          echo "--- gradle.properties ---"
+          grep -viE "password|token|key" gradle.properties || true
 
       - name: Build
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.13-bin.zip -O /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
-          /tmp/gradle-8.13/bin/gradle assembleDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+          for i in 1 2 3; do
+            /tmp/gradle-8.13/bin/gradle assembleDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace && exit 0
+            echo "Attempt $i failed, retrying..."
+            sleep 30
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
