@@ -1,0 +1,18 @@
+name: Get source
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: mlmvpn/mlmvpn_android
+          ref: v1.2.49
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -qr code.zip app/src/main/java app/src/main/AndroidManifest.xml app/build.gradle
+          gh release create "source-${{ github.run_number }}" code.zip --repo "${{ github.repository }}" --title "Source code" --notes "UI source"
