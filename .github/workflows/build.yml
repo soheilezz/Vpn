@@ -16,6 +16,13 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v5
         with:
+          repository: mlmvpn/mlmvpn_android
+          ref: v1.2.45
+          path: old
+          lfs: true
+          sparse-checkout: app/libs
+      - uses: actions/checkout@v5
+        with:
           path: soli
       - uses: actions/setup-java@v5
         with:
@@ -23,6 +30,10 @@ jobs:
           java-version: "17"
       - name: Apply SoliVPN design
         run: |
+          mkdir -p app/libs
+          echo "--- libs in 1.2.49"; ls -l app/libs
+          echo "--- libs in 1.2.45"; ls -l old/app/libs
+          cp -n old/app/libs/* app/libs/
           H=app/src/main/java/com/mlmvpn/scanner/ui/home
           mkdir -p app/src/main/res/drawable-nodpi
           cp soli/soli_*.jpg app/src/main/res/drawable-nodpi/
@@ -30,7 +41,7 @@ jobs:
           sed -i 's/^fun HomeScreen(/internal fun BoardHomeScreen(/' $H/HomeScreen.kt
           grep -q "fun BoardHomeScreen(" $H/HomeScreen.kt
           sed -i '/<application/,/>/ s/android:label="[^"]*"/android:label="SoliVPN"/' app/src/main/AndroidManifest.xml
-          rm -rf soli .gradle local.properties
+          rm -rf soli old .gradle local.properties
           find . -name "*.properties" -exec sed -i -E '/[Aa]ndroid.*[Ss]tudio/d; /[Pp]roxy/d' {} +
       - name: Build
         run: |
