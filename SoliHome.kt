@@ -1,0 +1,329 @@
+package com.mlmvpn.scanner.ui.home
+
+import android.app.Activity
+import android.net.VpnService
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mlmvpn.scanner.R
+import com.mlmvpn.scanner.store.tr
+import com.mlmvpn.scanner.ui.LocalSystemBottomPadding
+import com.mlmvpn.scanner.ui.LocalSystemTopPadding
+import com.mlmvpn.scanner.widget.WidgetConnect
+import com.mlmvpn.scanner.widget.WidgetConnectService
+import com.mlmvpn.scanner.widget.WidgetFormat
+import com.mlmvpn.scanner.widget.WidgetLive
+import com.mlmvpn.scanner.widget.WidgetMethods
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val Neon = Color(0xFF46FF98)
+private val Gold = Color(0xFFF0B354)
+private val Rust = Color(0xFF6B5033)
+private const val ART_W = 841f
+private const val ART_H = 1870f
+
+/** The retro home screen. The original icon board stays reachable through "All tools". */
+@Composable
+fun HomeScreen(
+    isRunning: Boolean,
+    showTraffic: Boolean,
+    trafficDown: Float,
+    trafficUp: Float,
+    onOpen: (HomeApp) -> Unit,
+    onOpenUpdate: () -> Unit = {},
+    onOpenSetting: (String) -> Unit = {},
+) {
+    var board by rememberSaveable { mutableStateOf(false) }
+    if (board) {
+        // Registered first, so the board's own back handling takes priority.
+        BackHandler { board = false }
+        BoardHomeScreen(isRunning, showTraffic, trafficDown, trafficUp, onOpen, onOpenUpdate, onOpenSetting)
+    } else {
+        SoliHome(onOpen, onShowAll = { board = true })
+    }
+}
+
+@Composable
+private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { WidgetLive.attach(context) }
+    DisposableEffect(Unit) {
+        WidgetLive.wantCountry("soli", true)
+        onDispose { WidgetLive.wantCountry("soli", false) }
+    }
+    val conn by WidgetLive.conn.collectAsState()
+    val traffic by WidgetLive.traffic.collectAsStateWithLifecycle()
+
+    // Only what this build really contains.
+    val engines = remember {
+        listOf(
+            "game", "lantern", "proton", "outline", "openvpn", "npv", "warp", "nodes", "psiphon", "tor",
+            "wireguard", "warp_on_warp", "masque", "geph", "amnezia", "windscribe", "urnetwork",
+            "quick", "mae", "flux", "fenix", "github", "vpngate",
+        ).mapNotNull { id ->
+            HomeDestinations.gridById(id) ?: HomeDestinations.DOCK.firstOrNull { it.id == id }
+        }
+    }
+    var selectedId by rememberSaveable { mutableStateOf("warp") }
+    val selected = engines.firstOrNull { it.id == selectedId } ?: engines.first()
+    val active = engines.firstOrNull { it.id == conn.method }
+    val isThis = conn.method == selected.id
+
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(conn.up) {
+        while (conn.up) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) WidgetConnectService.start(context, selectedId, null)
+    }
+    fun toggle() {
+        if (conn.busy && isThis) {
+            WidgetConnect.disconnect(context)
+            return
+        }
+        if (!WidgetMethods.isMethod(selected.id)) {
+            onOpen(selected)
+            return
+        }
+        if (com.mlmvpn.scanner.data.ScanGuard.isScanBusy()) {
+            android.widget.Toast.makeText(
+                context,
+                tr("یک اسکن در حال اجراست؛ اول آن را متوقف کنید", "A scan is running; stop it first"),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        scope.launch {
+            val prep = withContext(Dispatchers.IO) { runCatching { VpnService.prepare(context) }.getOrNull() }
+            if (prep != null) runCatching { consent.launch(prep) }
+            else WidgetConnectService.start(context, selected.id, null)
+        }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0907))
+                .padding(top = LocalSystemTopPadding.current, bottom = LocalSystemBottomPadding.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Scaled to whichever side is tighter, so the page never scrolls.
+            val w = if (maxWidth / maxHeight > ART_W / ART_H) maxHeight * (ART_W / ART_H) else maxWidth
+            val u = w / ART_W
+            val density = LocalContext.current.resources.displayMetrics.density
+            fun text(px: Float): TextUnit = (u.value * px).sp
+            fun Modifier.at(x: Int, y: Int, x2: Int, y2: Int) =
+                this.offset(u * x, u * y).size(u * (x2 - x), u * (y2 - y))
+
+            CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(density, fontScale = 1f),
+            ) {
+                Box(Modifier.size(w, u * ART_H)) {
+                    Image(painterResource(R.drawable.soli_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                    Image(
+                        painterResource(R.drawable.soli_avatar), null,
+                        Modifier.at(10, 112, 218, 320).clip(CircleShape),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(Modifier.at(248, 195, 588, 292), contentAlignment = Alignment.Center) {
+                        Text("SoliVPN", color = Gold, fontSize = text(62f), fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, maxLines = 1)
+                    }
+
+                    // Status and globe
+                    Column(Modifier.at(66, 370, 438, 740), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            when {
+                                conn.up -> tr("متصل", "Connected")
+                                conn.busy -> tr("در حال اتصال…", "Connecting…")
+                                else -> tr("قطع", "Offline")
+                            },
+                            color = if (conn.busy && !conn.up) Gold else Neon, fontSize = text(38f), fontWeight = FontWeight.Bold,
+                        )
+                        Globe(Modifier.weight(1f).aspectRatio(1f).alpha(if (conn.up) 1f else 0.45f))
+                        Text(
+                            if (conn.up) WidgetFormat.clock(now - conn.since) else "00:00",
+                            color = Neon, fontSize = text(34f),
+                        )
+                    }
+
+                    // Real traffic counters
+                    Row(Modifier.at(75, 788, 435, 860), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceAround) {
+                        Text("↓ " + if (conn.up) WidgetFormat.rate(traffic.rxRate) else "—", color = Neon, fontSize = text(27f), maxLines = 1)
+                        Text("↑ " + if (conn.up) WidgetFormat.rate(traffic.txRate) else "—", color = Color.White, fontSize = text(27f), maxLines = 1)
+                    }
+
+                    Wave(conn.up, Modifier.at(56, 892, 448, 1118).clip(RoundedCornerShape(u * 40)))
+
+                    Column(Modifier.at(62, 1175, 444, 1328), verticalArrangement = Arrangement.SpaceEvenly) {
+                        Line(tr("کشور خروج", "Exit country"), if (conn.up) conn.country?.let { WidgetFormat.flag(it) + " " + WidgetFormat.countryName(it) } ?: "…" else "—", text(26f))
+                        Line(tr("روش فعال", "Active"), active?.let { stringResource(it.labelRes) } ?: "—", text(26f))
+                        Line(tr("مصرف", "Session"), if (conn.up) WidgetFormat.bytes(traffic.rx + traffic.tx) else "—", text(26f))
+                    }
+
+                    Box(Modifier.at(570, 328, 745, 370), contentAlignment = Alignment.Center) {
+                        Text("VPN ENGINES", color = Gold, fontSize = text(22f), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    // Only this list scrolls, inside its frame.
+                    LazyColumn(Modifier.at(516, 408, 780, 1322), verticalArrangement = Arrangement.spacedBy(u * 12)) {
+                        items(engines, key = { it.id }) { app ->
+                            val sel = app.id == selected.id
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(u * 112)
+                                    .clip(RoundedCornerShape(u * 22))
+                                    .background(Brush.verticalGradient(if (sel) listOf(Color(0xFF155532), Color(0xFF07190F)) else listOf(Color(0xFF2A241C), Color(0xFF0E0C09))))
+                                    .border(u * 3, if (sel) Neon else Rust, RoundedCornerShape(u * 22))
+                                    .clickable { selectedId = app.id }
+                                    .padding(horizontal = u * 14),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIconTile(app = app, size = u * 76, connected = conn.up && conn.method == app.id)
+                                Spacer(Modifier.width(u * 14))
+                                Text(stringResource(app.labelRes), color = Color.White, fontSize = text(25f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    // Selected engine: connect, or open its own real settings page
+                    Column(Modifier.at(72, 1402, 790, 1678), verticalArrangement = Arrangement.SpaceBetween) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AppIconTile(app = selected, size = u * 92)
+                            Spacer(Modifier.width(u * 22))
+                            Text(stringResource(selected.labelRes), color = Color.White, fontSize = text(40f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        RetroButton(tr("تنظیمات این موتور", "Engine settings"), Rust, text(30f), Modifier.fillMaxWidth().height(u * 70)) { onOpen(selected) }
+                        RetroButton(
+                            when {
+                                conn.busy && isThis -> tr("قطع اتصال", "Disconnect")
+                                WidgetMethods.isMethod(selected.id) -> tr("⚡ اتصال", "⚡ Connect")
+                                else -> tr("باز کردن", "Open")
+                            },
+                            Neon, text(34f), Modifier.fillMaxWidth().height(u * 84),
+                        ) { toggle() }
+                    }
+
+                    // Bottom bar
+                    fun dock(id: String) = HomeDestinations.gridById(id) ?: HomeDestinations.DOCK.firstOrNull { it.id == id }
+                    Nav(tr("همه ابزارها", "All tools"), Modifier.at(40, 1735, 222, 1835), text(27f), onShowAll)
+                    Nav(tr("سرورها", "Servers"), Modifier.at(237, 1735, 418, 1835), text(27f)) { dock("nodes")?.let(onOpen) }
+                    Nav(tr("مصرف", "Stats"), Modifier.at(428, 1735, 608, 1835), text(27f)) { dock("usage")?.let(onOpen) }
+                    Nav(tr("تنظیمات", "Settings"), Modifier.at(620, 1735, 800, 1835), text(27f)) { dock("settings")?.let(onOpen) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Line(label: String, value: String, size: TextUnit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Gold, fontSize = size, maxLines = 1)
+        Text(value, color = Color.White, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun RetroButton(label: String, edge: Color, size: TextUnit, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(edge.copy(alpha = 0.45f), Color(0xFF07190F))))
+            .border(1.5.dp, edge, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Nav(label: String, modifier: Modifier, size: TextUnit, onClick: () -> Unit) {
+    Box(modifier.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = Color(0xFFD9B77E), fontSize = size, textAlign = TextAlign.Center, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Globe(modifier: Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension * 0.42f
+        val line = Stroke(size.minDimension * 0.012f)
+        drawCircle(Color(0xFF0F5B33), r)
+        drawCircle(Neon, r, style = line)
+        for (k in listOf(0.4f, 0.75f)) {
+            drawOval(Neon.copy(alpha = 0.6f), Offset(center.x - r * k, center.y - r), Size(2 * r * k, 2 * r), style = line)
+        }
+        for (k in listOf(-0.5f, 0f, 0.5f)) {
+            val half = r * kotlin.math.sqrt(1f - k * k)
+            drawLine(Neon.copy(alpha = 0.6f), Offset(center.x - half, center.y + r * k), Offset(center.x + half, center.y + r * k), line.width)
+        }
+        drawOval(Neon, Offset(center.x - r * 1.18f, center.y - r * 0.35f), Size(2.36f * r, 0.7f * r), style = line)
+    }
+}
+
+/** The radio wave: dim while offline, scrolling while connected. */
+@Composable
+private fun Wave(live: Boolean, modifier: Modifier) {
+    val image = androidx.compose.ui.graphics.ImageBitmap.imageResource(R.drawable.soli_wave)
+    var shift by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(live) {
+        while (live) withFrameNanos { shift = (it / 3_000_000_000.0 % 1.0).toFloat() }
+    }
+    Canvas(modifier.alpha(if (live) 1f else 0.4f)) {
+        val tile = size.height * image.width / image.height
+        var x = -shift * tile
+        while (x < size.width) {
+            translate(left = x) {
+                drawImage(image, dstSize = IntSize(tile.toInt() + 1, size.height.toInt()))
+            }
+            x += tile
+        }
+    }
+}
