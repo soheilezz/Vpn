@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -60,7 +62,7 @@ private val Rust = Color(0xFF6B5033)
 private const val ART_W = 841f
 private const val ART_H = 1870f
 
-/** The retro home screen. The original icon board stays reachable through "All tools". */
+/** The retro home screen; "All tools" opens SoliVPN's own grid. */
 @Composable
 fun HomeScreen(
     isRunning: Boolean,
@@ -71,13 +73,51 @@ fun HomeScreen(
     onOpenUpdate: () -> Unit = {},
     onOpenSetting: (String) -> Unit = {},
 ) {
-    var board by rememberSaveable { mutableStateOf(false) }
-    if (board) {
-        // Registered first, so the board's own back handling takes priority.
-        BackHandler { board = false }
-        BoardHomeScreen(isRunning, showTraffic, trafficDown, trafficUp, onOpen, onOpenUpdate, onOpenSetting)
+    var tools by rememberSaveable { mutableStateOf(false) }
+    if (tools) {
+        BackHandler { tools = false }
+        AllTools(onOpen) { tools = false }
     } else {
-        SoliHome(onOpen, onShowAll = { board = true })
+        SoliHome(onOpen, onShowAll = { tools = true })
+    }
+}
+
+@Composable
+private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
+    val apps = remember {
+        (HomeDestinations.GRID_DEFAULT + HomeDestinations.DOCK)
+            .distinctBy { it.id }
+            .filterNot { it.id == "store" || it.id == "windscribe" }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0907))) {
+        Image(painterResource(R.drawable.soli_page), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Column(Modifier.fillMaxSize().padding(top = LocalSystemTopPadding.current, bottom = LocalSystemBottomPadding.current)) {
+            Text(
+                "\u2039  SoliVPN",
+                color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Black,
+                modifier = Modifier.clickable(onClick = onBack).padding(20.dp),
+            )
+            LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                items(apps.size, key = { apps[it].id }) { i ->
+                    val app = apps[i]
+                    Column(
+                        Modifier
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xD914110D))
+                            .border(1.5.dp, Rust, RoundedCornerShape(18.dp))
+                            .clickable { onOpen(app) }
+                            .padding(vertical = 14.dp, horizontal = 4.dp)
+                            .fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        AppIconTile(app = app, size = 54.dp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(app.labelRes), color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -103,7 +143,19 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
             HomeDestinations.gridById(id) ?: HomeDestinations.DOCK.firstOrNull { it.id == id }
         }
     }
-    var selectedId by rememberSaveable { mutableStateOf("warp") }
+    val prefs = remember { context.getSharedPreferences("soli", android.content.Context.MODE_PRIVATE) }
+    var selectedId by remember { mutableStateOf(prefs.getString("selected", null) ?: "warp") }
+    fun select(id: String) {
+        selectedId = id
+        prefs.edit().putString("selected", id).apply()
+    }
+    LaunchedEffect(conn.method, conn.up, conn.busy) {
+        val method = conn.method
+        if ((conn.up || conn.busy) && method != null && engines.any { it.id == method }) select(method)
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+        engines.indexOfFirst { it.id == selectedId }.coerceAtLeast(0),
+    )
     val selected = engines.firstOrNull { it.id == selectedId } ?: engines.first()
     val active = engines.firstOrNull { it.id == conn.method }
     val isThis = conn.method == selected.id
@@ -184,7 +236,7 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                             },
                             color = if (conn.busy && !conn.up) Gold else Neon, fontSize = text(38f), fontWeight = FontWeight.Bold,
                         )
-                        Globe(Modifier.weight(1f).aspectRatio(1f).alpha(if (conn.up) 1f else 0.45f))
+                        Globe(conn.up, Modifier.weight(1f).aspectRatio(1f).alpha(if (conn.up) 1f else 0.45f))
                         Text(
                             if (conn.up) WidgetFormat.clock(now - conn.since) else "00:00",
                             color = Neon, fontSize = text(34f),
@@ -209,7 +261,7 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                         Text("VPN ENGINES", color = Gold, fontSize = text(22f), fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     // Only this list scrolls, inside its frame.
-                    LazyColumn(Modifier.at(516, 408, 780, 1322), verticalArrangement = Arrangement.spacedBy(u * 12)) {
+                    LazyColumn(Modifier.at(516, 408, 780, 1322), state = listState, verticalArrangement = Arrangement.spacedBy(u * 12)) {
                         items(engines, key = { it.id }) { app ->
                             val sel = app.id == selected.id
                             Row(
@@ -219,7 +271,7 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                                     .clip(RoundedCornerShape(u * 22))
                                     .background(Brush.verticalGradient(if (sel) listOf(Color(0xFF155532), Color(0xFF07190F)) else listOf(Color(0xFF2A241C), Color(0xFF0E0C09))))
                                     .border(u * 3, if (sel) Neon else Rust, RoundedCornerShape(u * 22))
-                                    .clickable { selectedId = app.id }
+                                    .clickable { select(app.id) }
                                     .padding(horizontal = u * 14),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -291,14 +343,31 @@ private fun Nav(label: String, modifier: Modifier, size: TextUnit, onClick: () -
 }
 
 @Composable
-private fun Globe(modifier: Modifier) {
+private fun Globe(live: Boolean, modifier: Modifier) {
+    var turn by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(live) {
+        var last = 0L
+        val period = if (live) 4_000_000_000.0 else 14_000_000_000.0
+        while (true) withFrameNanos {
+            if (last != 0L) turn = ((turn + (it - last) / period) % 1.0).toFloat()
+            last = it
+        }
+    }
     Canvas(modifier) {
         val r = size.minDimension * 0.42f
         val line = Stroke(size.minDimension * 0.012f)
         drawCircle(Color(0xFF0F5B33), r)
         drawCircle(Neon, r, style = line)
-        for (k in listOf(0.4f, 0.75f)) {
-            drawOval(Neon.copy(alpha = 0.6f), Offset(center.x - r * k, center.y - r), Size(2 * r * k, 2 * r), style = line)
+        // Meridians sweeping across the face read as the globe turning.
+        for (i in 0 until 6) {
+            val angle = (turn + i / 6f) * (2f * Math.PI.toFloat())
+            if (kotlin.math.cos(angle) < 0f) continue
+            val x = r * kotlin.math.sin(angle)
+            val half = kotlin.math.abs(x)
+            drawArc(
+                Neon.copy(alpha = 0.75f), if (x >= 0f) -90f else 90f, 180f, false,
+                Offset(center.x - half, center.y - r), Size(2 * half, 2 * r), style = line,
+            )
         }
         for (k in listOf(-0.5f, 0f, 0.5f)) {
             val half = r * kotlin.math.sqrt(1f - k * k)
@@ -324,6 +393,29 @@ private fun Wave(live: Boolean, modifier: Modifier) {
                 drawImage(image, dstSize = IntSize(tile.toInt() + 1, size.height.toInt()))
             }
             x += tile
+        }
+    }
+}
+
+/** Settings > About, keeping the credit the GPL asks for. */
+@Composable
+fun SoliAbout(onBack: () -> Unit, backLabel: String, onOpenChangelog: () -> Unit) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    com.mlmvpn.scanner.ui.settings.IosScreen(title = "SoliVPN", onBack = onBack, backLabel = backLabel) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(painterResource(R.drawable.soli_avatar), null, Modifier.size(150.dp).clip(CircleShape))
+            Spacer(Modifier.height(16.dp))
+            Text("SoliVPN 1.0", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.height(20.dp))
+            Text(
+                "Based on MLMVPN by mlmvpn. Licensed under GPL-3.0.",
+                color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Original source and license", color = Neon, fontSize = 15.sp,
+                modifier = Modifier.clickable { uri.openUri("https://github.com/mlmvpn/mlmvpn_android") }.padding(12.dp),
+            )
         }
     }
 }

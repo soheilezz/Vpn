@@ -1,0 +1,89 @@
+"""Turns the mlmvpn source in the current folder into SoliVPN. Run from the project root."""
+import pathlib, re, shutil
+
+SOLI = pathlib.Path(__file__).parent
+M = pathlib.Path("app/src/main")
+J = M / "java/com/mlmvpn/scanner"
+
+def edit(path, old, new, regex=False):
+    p = pathlib.Path(path)
+    s = p.read_text(encoding="utf-8")
+    s, n = re.subn(old if regex else re.escape(old), new if regex else (lambda m: new), s, count=1)
+    assert n == 1, f"patch failed: {p}: {old[:60]}"
+    p.write_text(s, encoding="utf-8")
+
+def put(name, folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy(SOLI / name, folder / name)
+
+for img in ("soli_bg.jpg", "soli_wave.jpg", "soli_avatar.jpg", "soli_page.jpg"):
+    put(img, M / "res/drawable-nodpi")
+put("SoliHome.kt", J / "ui/home")
+put("WsnetStub.kt", M / "java/com/wsnet/lib")
+
+# home screen, name, version
+edit(J / "ui/home/HomeScreen.kt", r"(?m)^fun HomeScreen\(", "internal fun BoardHomeScreen(", True)
+edit(M / "AndroidManifest.xml", r'(<application\b[^>]*?android:label=)"[^"]*"', r'\1"SoliVPN"', True)
+edit("app/build.gradle", r'versionName "[^"]*"', 'versionName "1.0"', True)
+for f in M.glob("res/values*/strings.xml"):
+    s = f.read_text(encoding="utf-8")
+    s = re.sub(r">([^<]*)<", lambda m: ">" + re.sub(r"MLM[ -]?VPN", "SoliVPN", m[1], flags=re.I) + "<", s)
+    f.write_text(s, encoding="utf-8")
+
+# no updates or crash reports to or from the original developer
+edit(J / "update/UpdateChecker.kt", r"(suspend fun checkForUpdate\([^)]*\) \{)", r"\1\n        return", True)
+edit(J / "CrashReporter.kt", r"fun autoSend\(\): Boolean = [^\n]*", "fun autoSend(): Boolean = false", True)
+settings = J / "ui/settings/SettingsScreen.kt"
+edit(settings, r"(?s)SettingsRow\(\s*title = stringResource\(R\.string\.settings_software_update\),.*?push\(P_UPDATE\) \},\s*\)\s*Separator\(\)", "", True)
+edit(settings, r"(?s)var crashAutoSend by remember.*?tint = Ios\.Orange,\s*\)\s*Separator\(\)", "", True)
+edit(settings, "com.mlmvpn.scanner.ui.AboutScreen(", "com.mlmvpn.scanner.ui.home.SoliAbout(")
+
+# retro look on every other screen
+main = J / "MainActivity.kt"
+edit(main, r"com\.mlmvpn\.scanner\.ui\.home\.HomeWallpaper\(\s*wallpaperId = [^\n]*\n\s*blurPercent = [^\n]*\n\s*\)",
+     "androidx.compose.foundation.Image(\n"
+     "    androidx.compose.ui.res.painterResource(R.drawable.soli_page), null,\n"
+     "    androidx.compose.ui.Modifier.fillMaxSize(),\n"
+     "    contentScale = androidx.compose.ui.layout.ContentScale.Crop,\n"
+     ")", True)
+edit(main, r"(mutableStateOf\(\s*)com\.mlmvpn\.scanner\.ui\.IntroState\.played(\s*\))", r"\1true\2", True)
+if "import com.mlmvpn.scanner.R\n" not in main.read_text(encoding="utf-8"):
+    edit(main, r"(?m)^import ", "import com.mlmvpn.scanner.R\nimport ", True)
+if "import androidx.compose.foundation.layout.fillMaxSize\n" not in main.read_text(encoding="utf-8"):
+    edit(main, r"(?m)^import ", "import androidx.compose.foundation.layout.fillMaxSize\nimport ", True)
+edit(J / "ui/AppScreen.kt", "!com.mlmvpn.scanner.ui.home.Appearance.wallpaperEverywhere ->", "false ->")
+
+ios = J / "ui/settings/IosSettings.kt"
+edit(ios, r"(?m)^import ", "import androidx.compose.foundation.background\nimport androidx.compose.foundation.border\nimport ", True)
+s = ios.read_text(encoding="utf-8")
+a = s.index("fun SettingsSectionHeader(")
+b = s.index("fun SettingsGroup(")
+head = s[a:b].replace("color = Ios.SecondaryLabel", "color = androidx.compose.ui.graphics.Color(0xFFF0B354)").replace("fontSize = 13.sp", "fontSize = 15.sp")
+assert head != s[a:b], "patch failed: section header"
+s = s[:a] + head + s[b:]
+old = ".frostedGlass(RowShape),"
+i = s.index(old, s.index("fun SettingsGroup("))
+s = s[:i] + (".frostedGlass(RowShape)\n"
+    "            .background(androidx.compose.ui.graphics.Color(0xB314110D), RowShape)\n"
+    "            .border(1.5.dp, androidx.compose.ui.graphics.Color(0xFF8A6A3A), RowShape),") + s[i + len(old):]
+ios.write_text(s, encoding="utf-8")
+
+# every connect button: green lamp inside a rusty metal ring
+dial = J / "ui/tunnel/TransportScreen.kt"
+edit(dial, "    Box(modifier = modifier, contentAlignment = Alignment.Center) {\n        Box(\n            modifier = Modifier\n                .size(196.dp)",
+"""    @Suppress("NAME_SHADOWING")
+    val accent = if (accent == Ios.Red) accent else Color(0xFF2FE07C)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(218.dp)
+                .border(
+                    11.dp,
+                    Brush.sweepGradient(listOf(Color(0xFF8A6A3A), Color(0xFF2A1E12), Color(0xFFC98A42), Color(0xFF2A1E12), Color(0xFF8A6A3A))),
+                    CircleShape,
+                )
+        )
+        Box(
+            modifier = Modifier
+                .size(196.dp)""")
+print("SoliVPN patches applied")
