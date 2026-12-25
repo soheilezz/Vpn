@@ -11,7 +11,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: najishab/Aether
-          submodules: recursive
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
