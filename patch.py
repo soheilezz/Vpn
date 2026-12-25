@@ -30,8 +30,21 @@ for f in M.glob("res/values*/strings.xml"):
     s = re.sub(r">([^<]*)<", lambda m: ">" + re.sub(r"MLM[ -]?VPN", "SoliVPN", m[1], flags=re.I) + "<", s)
     f.write_text(s, encoding="utf-8")
 
+# launcher icon and the system start-up screen
+man = M / "AndroidManifest.xml"
+x = man.read_text(encoding="utf-8")
+x, n = re.subn(r'android:(icon|roundIcon)="[^"]*"', r'android:\1="@drawable/soli_avatar"', x)
+assert n >= 1, "patch failed: icon"
+man.write_text(x, encoding="utf-8")
+for f in M.glob("res/values*/*.xml"):
+    x = f.read_text(encoding="utf-8")
+    y = re.sub(r'(name="(?:android:)?windowSplashScreenAnimatedIcon"\s*>)[^<]*', r"\1@drawable/soli_avatar", x)
+    y = re.sub(r'(name="(?:android:)?windowSplashScreenBackground"\s*>)[^<]*', r"\1#FF0B0907", y)
+    if y != x:
+        f.write_text(y, encoding="utf-8")
+
 # no updates or crash reports to or from the original developer
-edit(J / "update/UpdateChecker.kt", r"(suspend fun checkForUpdate\([^)]*\) \{)", r"\1\n        return", True)
+edit(J / "update/UpdateChecker.kt", r"(suspend fun checkForUpdate\([^)]*\) \{)", r"\1\n        if (true) return", True)
 edit(J / "CrashReporter.kt", r"fun autoSend\(\): Boolean = [^\n]*", "fun autoSend(): Boolean = false", True)
 settings = J / "ui/settings/SettingsScreen.kt"
 edit(settings, r"(?s)SettingsRow\(\s*title = stringResource\(R\.string\.settings_software_update\),.*?push\(P_UPDATE\) \},\s*\)\s*Separator\(\)", "", True)
