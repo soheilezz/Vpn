@@ -15,13 +15,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Rust tools
+      - name: Rust and NDK
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi
           cargo install cargo-ndk --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null || true
+          test -d "$ANDROID_HOME/ndk/27.2.12479018"
       - name: Build native core
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export ANDROID_NDK="$ANDROID_NDK_HOME"
           bash scripts/fetch-natives.sh
           bash scripts/build-natives.sh all
       - name: Build app
