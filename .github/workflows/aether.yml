@@ -1,0 +1,40 @@
+name: Build Aether core
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: najishab/Aether
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Rust tools
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --locked
+      - name: Build native core
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          bash scripts/fetch-natives.sh
+          bash scripts/build-natives.sh all
+      - name: Build app
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find app/build/outputs/apk -name "*arm64*.apk" | head -n 1)
+          [ -z "$APK" ] && APK=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          cp "$APK" Aether-test.apk
+          (cd app/src/main && zip -qr ../../../jniLibs-arm64.zip jniLibs/arm64-v8a)
+          gh release create "aether-${{ github.run_number }}" Aether-test.apk jniLibs-arm64.zip --repo "${{ github.repository }}" --title "Aether ${{ github.run_number }}" --notes "Built from najishab/Aether (AGPL-3.0)"
