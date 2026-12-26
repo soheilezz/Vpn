@@ -87,7 +87,7 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
     val apps = remember {
         (HomeDestinations.GRID_DEFAULT + HomeDestinations.DOCK)
             .distinctBy { it.id }
-            .filterNot { it.id == "store" || it.id == "windscribe" }
+            .filterNot { it.id == "store" || it.id == "windscribe" || it.id == com.mlmvpn.scanner.chat.MlmChat.TILE_ID }
     }
     var resolvers by remember { mutableStateOf(false) }
     if (resolvers) SoliResolverDialog { resolvers = false }
@@ -103,6 +103,14 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
                 tr("📡 اسکنر ریزالور", "📡 Resolver scanner"), Neon, 16.sp,
                 Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 6.dp).height(48.dp),
             ) { resolvers = true }
+            val context = LocalContext.current
+            RetroButton(
+                tr("📋 ارسال گزارش خرابی", "📋 Share crash report"), Gold, 15.sp,
+                Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 4.dp).height(44.dp),
+            ) {
+                if (com.mlmvpn.scanner.CrashReporter.reportCount() > 0) com.mlmvpn.scanner.CrashReporter.share(context)
+                else android.widget.Toast.makeText(context, tr("گزارشی ثبت نشده", "No report saved"), android.widget.Toast.LENGTH_SHORT).show()
+            }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 items(apps.size, key = { apps[it].id }) { i ->
                     val app = apps[i]
@@ -415,6 +423,12 @@ private fun AetherChooser(onClose: () -> Unit) {
                     SoliAether.setProtocol(context, p)
                     onClose()
                 }
+            }
+            RetroButton(tr("📋 ارسال لاگ Aether", "📋 Share Aether log"), Gold, 14.sp, Modifier.fillMaxWidth().height(44.dp)) {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, SoliAether.logText().ifBlank { "empty" })
+                context.startActivity(android.content.Intent.createChooser(send, null))
             }
             Text(tr("از اتصال بعدی اعمال می‌شود", "Applies on the next connect"), color = Color.White, fontSize = 12.sp)
         }

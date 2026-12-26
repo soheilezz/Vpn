@@ -63,6 +63,8 @@ for f in M.glob("res/values*/*.xml"):
 # no updates or crash reports to or from the original developer
 edit(J / "update/UpdateChecker.kt", r"(suspend fun checkForUpdate\([^)]*\) \{)", r"\1\n        if (true) return", True)
 edit(J / "CrashReporter.kt", r"fun autoSend\(\): Boolean = [^\n]*", "fun autoSend(): Boolean = false", True)
+# "Send report" must not reach the original developer: open the share sheet instead
+edit(J / "CrashReporter.kt", r"(suspend fun upload\([^)]*\): Boolean \{)", r"\1\n        if (true) { share(context); return false }", True)
 settings = J / "ui/settings/SettingsScreen.kt"
 edit(settings, r"(?s)SettingsRow\(\s*title = stringResource\(R\.string\.settings_software_update\),.*?push\(P_UPDATE\) \},\s*\)\s*Separator\(\)", "", True)
 edit(settings, r"(?s)var crashAutoSend by remember.*?tint = Ios\.Orange,\s*\)\s*Separator\(\)", "", True)
@@ -116,4 +118,10 @@ edit(dial, "    Box(modifier = modifier, contentAlignment = Alignment.Center) {\
         Box(
             modifier = Modifier
                 .size(196.dp)""")
+# the product names that still say MLM
+for f in list(J.rglob("*.kt")) + list(M.glob("res/values*/strings.xml")):
+    x = f.read_text(encoding="utf-8")
+    y = re.sub(r"MLM (Scout|Gateway)", r"Soli \1", x).replace("MLM VPN crash report", "SoliVPN crash report")
+    if y != x:
+        f.write_text(y, encoding="utf-8")
 print("SoliVPN patches applied")

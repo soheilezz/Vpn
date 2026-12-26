@@ -46,7 +46,16 @@ object SoliResolverScan {
     private fun save(c: Context, list: List<String>) =
         c.getSharedPreferences("soli", Context.MODE_PRIVATE).edit().putString("resolvers", list.joinToString("\n")).apply()
 
-    private fun query(server: String): Long? = runCatching {
+    private val failures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun fail(why: String): Long? {
+        failures.merge(why, 1, Int::plus)
+        return null
+    }
+
+    fun why(): String = failures.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+
+    private fun query(server: String, type: Int): Long? = try {
         val id = Random.nextInt(0xFFFF)
         val out = java.io.ByteArrayOutputStream()
         // header: id, recursion desired, one question
@@ -55,7 +64,7 @@ object SoliResolverScan {
             out.write(label.length)
             out.write(label.toByteArray())
         }
-        listOf(0, 0, 16, 0, 1).forEach { out.write(it) } // TXT, IN
+        listOf(0, 0, type, 0, 1).forEach { out.write(it) } // type, IN
         val bytes = out.toByteArray()
         DatagramSocket().use { socket ->
             socket.soTimeout = 2500
@@ -70,9 +79,12 @@ object SoliResolverScan {
             val answers = (buffer[6].toInt() and 255) * 256 + (buffer[7].toInt() and 255)
             // A truncated reply still shows the resolver passes TXT.
             val truncated = buffer[2].toInt() and 2 != 0
-            if (sameId && noError && (answers > 0 || truncated)) ms else null
+            if (sameId && noError && (answers > 0 || truncated)) ms
+            else fail("rcode ${buffer[3].toInt() and 15}")
         }
-    }.getOrNull()
+    } catch (e: Exception) {
+        fail(e.javaClass.simpleName + (e.message?.let { " " + it.take(60) } ?: ""))
+    }
 
     /** Accepts single addresses and /24 ranges, mixed with any other text. */
     fun parse(text: String): List<String> =
@@ -85,18 +97,25 @@ object SoliResolverScan {
         val targets = (parse(extra) + saved(c) + public).distinct()
         val found = mutableListOf<Pair<String, Long>>()
         var done = 0
+        failures.clear()
         val gate = Semaphore(24)
         coroutineScope {
             targets.forEach { server ->
                 launch {
-                    val ms = gate.withPermit { withContext(Dispatchers.IO) { query(server) } }
+                    // TXT is what a tunnel needs; A tells whether DNS answers at all.
+                    val (ms, txt) = gate.withPermit {
+                        withContext(Dispatchers.IO) {
+                            val t = query(server, 16)
+                            if (t != null) t to true else query(server, 1) to false
+                        }
+                    }
                     done++
-                    if (ms != null) found += server to ms
+                    if (ms != null) found += (if (txt) server else "$server (no TXT)") to ms
                     onProgress(done, targets.size, found.sortedBy { it.second })
                 }
             }
         }
-        if (found.isNotEmpty()) save(c, found.sortedBy { it.second }.map { it.first })
+        if (found.isNotEmpty()) save(c, found.sortedBy { it.second }.map { it.first.substringBefore(' ') })
     }
 }
 
@@ -141,6 +160,7 @@ fun SoliResolverDialog(onClose: () -> Unit) {
                             results = found
                         }
                         running = false
+                        if (results.isEmpty()) status += "\n" + SoliResolverScan.why()
                     }
                 },
             ) { Text(tr("⚡ شروع اسکن", "⚡ Start scan"), color = neon, fontSize = 16.sp) }
@@ -155,7 +175,7 @@ fun SoliResolverDialog(onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = {
-                    val list = results.map { it.first }.ifEmpty { SoliResolverScan.saved(context) }
+                    val list = results.map { it.first.substringBefore(' ') }.ifEmpty { SoliResolverScan.saved(context) }
                     clipboard.setText(AnnotatedString(list.joinToString("\n")))
                 }) { Text(tr("کپی سالم‌ها", "Copy working"), color = gold) }
                 TextButton(onClick = onClose) { Text(tr("بستن", "Close"), color = gold) }

@@ -36,6 +36,17 @@ object SoliAether {
     fun protocol(c: Context): String = prefs(c).getString("aether_protocol", null) ?: "auto"
     fun setProtocol(c: Context, p: String) = prefs(c).edit().putString("aether_protocol", p).apply()
 
+    private val lines = ArrayDeque<String>()
+
+    @Synchronized
+    fun log(line: String) {
+        lines.addLast(line)
+        while (lines.size > 250) lines.removeFirst()
+    }
+
+    @Synchronized
+    fun logText(): String = lines.joinToString("\n")
+
     fun start(c: Context) {
         state.value = State(busy = true)
         val i = Intent(c, SoliAetherService::class.java)
@@ -88,11 +99,12 @@ class SoliAetherService : VpnService() {
     private suspend fun connect() {
         val chosen = SoliAether.protocol(this)
         val ladder = if (chosen == "auto") listOf("masque", "wireguard", "gool", "masque-h2") else listOf(chosen)
-        val timeout = if (chosen == "auto") 75_000L else 150_000L
+        val timeout = 150_000L
         for (protocol in ladder) {
             cleanup()
             delay(500)
             SoliAether.state.value = SoliAether.State(busy = true, note = protocol)
+            SoliAether.log("--- trying $protocol")
             start(protocol)
             val deadline = System.currentTimeMillis() + timeout
             var working = false
@@ -100,6 +112,7 @@ class SoliAetherService : VpnService() {
                 delay(1_000)
                 working = probe()
             }
+            SoliAether.log("--- $protocol: working=$working engineAlive=${engine?.isAlive}")
             if (working) {
                 openTunnel()
                 monitor(protocol)
@@ -130,19 +143,19 @@ class SoliAetherService : VpnService() {
         engine = process
         // The pipe must be drained or the engine blocks on a full buffer.
         Thread {
-            runCatching { process.inputStream.bufferedReader().forEachLine { } }
+            runCatching { process.inputStream.bufferedReader().forEachLine { SoliAether.log(it) } }
         }.apply { isDaemon = true }.start()
     }
 
-    /** A real request through the SOCKS port, so "Connected" means traffic passes. */
-    private fun probe(): Boolean = runCatching {
-        Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1819))).use { s ->
-            s.soTimeout = 6_000
-            s.connect(InetSocketAddress.createUnresolved("cp.cloudflare.com", 80), 6_000)
-            s.getOutputStream().write("GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
-            s.getInputStream().bufferedReader().readLine()?.startsWith("HTTP/") == true
-        }
-    }.getOrDefault(false)
+    /** A connection through the SOCKS port to a literal address, like the original app's check. */
+    private fun probe(): Boolean = listOf("1.1.1.1", "8.8.8.8").any { target ->
+        runCatching {
+            Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1819))).use { s ->
+                s.connect(InetSocketAddress(target, 443), 6_000)
+            }
+            true
+        }.getOrDefault(false)
+    }
 
     @Synchronized
     private fun openTunnel() {
@@ -215,6 +228,7 @@ class SoliAetherService : VpnService() {
     }
 
     private fun finish(error: String?) {
+        if (error != null) SoliAether.log("--- stopped: $error")
         job?.cancel()
         cleanup()
         SoliAether.state.value = SoliAether.State(note = error)
