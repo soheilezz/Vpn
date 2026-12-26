@@ -164,6 +164,8 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
     val rxRate = if (aether.up) aether.rxRate else traffic.rxRate.toLong()
     val txRate = if (aether.up) aether.txRate else traffic.txRate.toLong()
     var chooser by remember { mutableStateOf(false) }
+    val smartRunning by SoliSmart.running.collectAsState()
+    val smartNote by SoliSmart.note.collectAsState()
     val selected = engines.firstOrNull { it.id == selectedId } ?: engines.first()
     val active = engines.firstOrNull { it.id == conn.method }
     val isThis = conn.method == selected.id
@@ -182,7 +184,24 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
             else WidgetConnectService.start(context, selectedId, null)
         }
     }
+    val smartConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) SoliSmart.start(context) { select(it) }
+    }
+    fun smart() {
+        if (smartRunning) {
+            SoliSmart.cancel(context)
+            return
+        }
+        if (com.mlmvpn.scanner.data.ScanGuard.isScanBusy()) return
+        scope.launch {
+            val prep = withContext(Dispatchers.IO) { runCatching { VpnService.prepare(context) }.getOrNull() }
+            if (prep != null) runCatching { smartConsent.launch(prep) } else SoliSmart.start(context) { select(it) }
+        }
+    }
+
     fun toggle() {
+        // A manual tap ends any automatic search first.
+        if (smartRunning) SoliSmart.cancel(context)
         if (isAether) {
             if (aether.up || aether.busy) {
                 SoliAether.stop(context)
@@ -256,11 +275,12 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                     Column(Modifier.at(66, 370, 438, 740), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             when {
+                                smartNote != null -> smartNote!!
                                 up -> tr("متصل", "Connected")
                                 busy -> tr("در حال اتصال…", "Connecting…")
                                 else -> tr("قطع", "Offline")
                             },
-                            color = if (busy) Gold else Neon, fontSize = text(38f), fontWeight = FontWeight.Bold,
+                            color = if (busy || smartNote != null) Gold else Neon, fontSize = text(if (smartNote != null) 26f else 38f), fontWeight = FontWeight.Bold,
                         )
                         Globe(up, Modifier.weight(1f).aspectRatio(1f).alpha(if (up) 1f else 0.45f))
                         Text(
@@ -331,7 +351,11 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (isAether) AetherBadge(u * 92, text(54f)) else AppIconTile(app = selected, size = u * 92)
                             Spacer(Modifier.width(u * 22))
-                            Text(if (isAether) "Aether" else stringResource(selected.labelRes), color = Color.White, fontSize = text(40f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (isAether) "Aether" else stringResource(selected.labelRes), color = Color.White, fontSize = text(36f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            RetroButton(
+                                if (smartRunning) tr("لغو", "Cancel") else tr("✨ هوشمند", "✨ Smart"),
+                                Gold, text(28f), Modifier.width(u * 230).height(u * 76),
+                            ) { smart() }
                         }
                         RetroButton(tr("تنظیمات این موتور", "Engine settings"), Rust, text(30f), Modifier.fillMaxWidth().height(u * 70)) { if (isAether) chooser = true else onOpen(selected) }
                         RetroButton(

@@ -21,6 +21,7 @@ for img in ("soli_bg.jpg", "soli_wave.jpg", "soli_avatar.jpg", "soli_page.jpg"):
 put("SoliHome.kt", J / "ui/home")
 put("WsnetStub.kt", M / "java/com/wsnet/lib")
 put("SoliAether.kt", J / "ui/home")
+put("SoliSmart.kt", J / "ui/home")
 put("TProxyService.kt", M / "java/com/najishab/aether/core")
 assert (M / "jniLibs/arm64-v8a/libaether.so").exists(), "patch failed: Aether core not downloaded"
 edit(M / "AndroidManifest.xml", "</application>",
