@@ -154,24 +154,49 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
         if ((conn.up || conn.busy) && method != null && engines.any { it.id == method }) select(method)
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(
-        engines.indexOfFirst { it.id == selectedId }.coerceAtLeast(0),
+        (engines.indexOfFirst { it.id == selectedId } + 1).coerceAtLeast(0),
     )
+    val aether by SoliAether.state.collectAsState()
+    val isAether = selectedId == "aether"
+    val up = conn.up || aether.up
+    val busy = !up && (conn.busy || aether.busy)
+    val since = if (aether.up) aether.since else conn.since
+    val rxRate = if (aether.up) aether.rxRate else traffic.rxRate.toLong()
+    val txRate = if (aether.up) aether.txRate else traffic.txRate.toLong()
+    var chooser by remember { mutableStateOf(false) }
     val selected = engines.firstOrNull { it.id == selectedId } ?: engines.first()
     val active = engines.firstOrNull { it.id == conn.method }
     val isThis = conn.method == selected.id
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(conn.up) {
-        while (conn.up) {
+    LaunchedEffect(up) {
+        while (up) {
             now = System.currentTimeMillis()
             delay(1_000)
         }
     }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode == Activity.RESULT_OK) WidgetConnectService.start(context, selectedId, null)
+        if (res.resultCode == Activity.RESULT_OK) {
+            if (selectedId == "aether") SoliAether.start(context)
+            else WidgetConnectService.start(context, selectedId, null)
+        }
     }
     fun toggle() {
+        if (isAether) {
+            if (aether.up || aether.busy) {
+                SoliAether.stop(context)
+                return
+            }
+            if (conn.up || conn.busy) WidgetConnect.disconnect(context)
+            scope.launch {
+                // Let the other engine release the VPN before this one takes it.
+                delay(800)
+                val prep = withContext(Dispatchers.IO) { runCatching { VpnService.prepare(context) }.getOrNull() }
+                if (prep != null) runCatching { consent.launch(prep) } else SoliAether.start(context)
+            }
+            return
+        }
         if (conn.busy && isThis) {
             WidgetConnect.disconnect(context)
             return
@@ -188,6 +213,7 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
             ).show()
             return
         }
+        SoliAether.stop(context)
         scope.launch {
             val prep = withContext(Dispatchers.IO) { runCatching { VpnService.prepare(context) }.getOrNull() }
             if (prep != null) runCatching { consent.launch(prep) }
@@ -230,31 +256,31 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                     Column(Modifier.at(66, 370, 438, 740), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             when {
-                                conn.up -> tr("متصل", "Connected")
-                                conn.busy -> tr("در حال اتصال…", "Connecting…")
+                                up -> tr("متصل", "Connected")
+                                busy -> tr("در حال اتصال…", "Connecting…")
                                 else -> tr("قطع", "Offline")
                             },
-                            color = if (conn.busy && !conn.up) Gold else Neon, fontSize = text(38f), fontWeight = FontWeight.Bold,
+                            color = if (busy) Gold else Neon, fontSize = text(38f), fontWeight = FontWeight.Bold,
                         )
-                        Globe(conn.up, Modifier.weight(1f).aspectRatio(1f).alpha(if (conn.up) 1f else 0.45f))
+                        Globe(up, Modifier.weight(1f).aspectRatio(1f).alpha(if (up) 1f else 0.45f))
                         Text(
-                            if (conn.up) WidgetFormat.clock(now - conn.since) else "00:00",
+                            if (up) WidgetFormat.clock(now - since) else "00:00",
                             color = Neon, fontSize = text(34f),
                         )
                     }
 
                     // Real traffic counters
                     Row(Modifier.at(75, 788, 435, 860), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceAround) {
-                        Text("↓ " + if (conn.up) WidgetFormat.rate(traffic.rxRate) else "—", color = Neon, fontSize = text(27f), maxLines = 1)
-                        Text("↑ " + if (conn.up) WidgetFormat.rate(traffic.txRate) else "—", color = Color.White, fontSize = text(27f), maxLines = 1)
+                        Text("↓ " + if (up) WidgetFormat.rate(rxRate) else "—", color = Neon, fontSize = text(27f), maxLines = 1)
+                        Text("↑ " + if (up) WidgetFormat.rate(txRate) else "—", color = Color.White, fontSize = text(27f), maxLines = 1)
                     }
 
-                    Wave(conn.up, Modifier.at(56, 892, 448, 1118).clip(RoundedCornerShape(u * 40)))
+                    Wave(up, Modifier.at(56, 892, 448, 1118).clip(RoundedCornerShape(u * 40)))
 
                     Column(Modifier.at(62, 1175, 444, 1328), verticalArrangement = Arrangement.SpaceEvenly) {
                         Line(tr("کشور خروج", "Exit country"), if (conn.up) conn.country?.let { WidgetFormat.flag(it) + " " + WidgetFormat.countryName(it) } ?: "…" else "—", text(26f))
-                        Line(tr("روش فعال", "Active"), active?.let { stringResource(it.labelRes) } ?: "—", text(26f))
-                        Line(tr("مصرف", "Session"), if (conn.up) WidgetFormat.bytes(traffic.rx + traffic.tx) else "—", text(26f))
+                        Line(tr("روش فعال", "Active"), if (aether.up || aether.busy) "Aether " + (aether.note ?: "") else active?.let { stringResource(it.labelRes) } ?: aether.note ?: "—", text(26f))
+                        Line(tr("مصرف", "Session"), if (aether.up) WidgetFormat.bytes(aether.rx + aether.tx) else if (conn.up) WidgetFormat.bytes(traffic.rx + traffic.tx) else "—", text(26f))
                     }
 
                     Box(Modifier.at(570, 328, 745, 370), contentAlignment = Alignment.Center) {
@@ -262,8 +288,26 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                     }
                     // Only this list scrolls, inside its frame.
                     LazyColumn(Modifier.at(516, 408, 780, 1322), state = listState, verticalArrangement = Arrangement.spacedBy(u * 12)) {
+                        item(key = "aether") {
+                            val shape = RoundedCornerShape(u * 22)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(u * 112)
+                                    .clip(shape)
+                                    .background(Brush.verticalGradient(if (isAether) listOf(Color(0xFF155532), Color(0xFF07190F)) else listOf(Color(0xFF2A241C), Color(0xFF0E0C09))))
+                                    .border(u * 3, if (isAether) Neon else Rust, shape)
+                                    .clickable { select("aether") }
+                                    .padding(horizontal = u * 14),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AetherBadge(u * 76, text(44f))
+                                Spacer(Modifier.width(u * 14))
+                                Text("Aether", color = Color.White, fontSize = text(25f), maxLines = 1)
+                            }
+                        }
                         items(engines, key = { it.id }) { app ->
-                            val sel = app.id == selected.id
+                            val sel = !isAether && app.id == selected.id
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -285,13 +329,15 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                     // Selected engine: connect, or open its own real settings page
                     Column(Modifier.at(72, 1402, 790, 1678), verticalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppIconTile(app = selected, size = u * 92)
+                            if (isAether) AetherBadge(u * 92, text(54f)) else AppIconTile(app = selected, size = u * 92)
                             Spacer(Modifier.width(u * 22))
-                            Text(stringResource(selected.labelRes), color = Color.White, fontSize = text(40f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (isAether) "Aether" else stringResource(selected.labelRes), color = Color.White, fontSize = text(40f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        RetroButton(tr("تنظیمات این موتور", "Engine settings"), Rust, text(30f), Modifier.fillMaxWidth().height(u * 70)) { onOpen(selected) }
+                        RetroButton(tr("تنظیمات این موتور", "Engine settings"), Rust, text(30f), Modifier.fillMaxWidth().height(u * 70)) { if (isAether) chooser = true else onOpen(selected) }
                         RetroButton(
                             when {
+                                isAether && (aether.up || aether.busy) -> tr("قطع اتصال", "Disconnect")
+                                isAether -> tr("⚡ اتصال", "⚡ Connect")
                                 conn.busy && isThis -> tr("قطع اتصال", "Disconnect")
                                 WidgetMethods.isMethod(selected.id) -> tr("⚡ اتصال", "⚡ Connect")
                                 else -> tr("باز کردن", "Open")
@@ -306,8 +352,41 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                     Nav(tr("سرورها", "Servers"), Modifier.at(237, 1735, 418, 1835), text(27f)) { dock("nodes")?.let(onOpen) }
                     Nav(tr("مصرف", "Stats"), Modifier.at(428, 1735, 608, 1835), text(27f)) { dock("usage")?.let(onOpen) }
                     Nav(tr("تنظیمات", "Settings"), Modifier.at(620, 1735, 800, 1835), text(27f)) { dock("settings")?.let(onOpen) }
+                    if (chooser) AetherChooser { chooser = false }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AetherBadge(size: Dp, letter: TextUnit) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(Brush.linearGradient(listOf(Color(0xFF7C5CFF), Color(0xFF14B8A6)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("Æ", color = Color.White, fontSize = letter, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun AetherChooser(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val current = remember { SoliAether.protocol(context) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF14110D))
+                .border(2.dp, Rust, RoundedCornerShape(24.dp)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(tr("پروتکل Aether", "Aether protocol"), color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            SoliAether.protocols.forEach { p ->
+                RetroButton(p.uppercase(), if (p == current) Neon else Rust, 15.sp, Modifier.fillMaxWidth().height(46.dp)) {
+                    SoliAether.setProtocol(context, p)
+                    onClose()
+                }
+            }
+            Text(tr("از اتصال بعدی اعمال می‌شود", "Applies on the next connect"), color = Color.White, fontSize = 12.sp)
         }
     }
 }
@@ -408,13 +487,17 @@ fun SoliAbout(onBack: () -> Unit, backLabel: String, onOpenChangelog: () -> Unit
             Text("SoliVPN 1.0", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(20.dp))
             Text(
-                "Based on MLMVPN by mlmvpn. Licensed under GPL-3.0.",
+                "Based on MLMVPN by mlmvpn (GPL-3.0). Aether engine by CluvexStudio and najishab (AGPL-3.0).",
                 color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(16.dp))
             Text(
-                "Original source and license", color = Neon, fontSize = 15.sp,
+                "MLMVPN source and license", color = Neon, fontSize = 15.sp,
                 modifier = Modifier.clickable { uri.openUri("https://github.com/mlmvpn/mlmvpn_android") }.padding(12.dp),
+            )
+            Text(
+                "Aether source and license", color = Neon, fontSize = 15.sp,
+                modifier = Modifier.clickable { uri.openUri("https://github.com/najishab/Aether") }.padding(12.dp),
             )
         }
     }

@@ -20,6 +20,21 @@ for img in ("soli_bg.jpg", "soli_wave.jpg", "soli_avatar.jpg", "soli_page.jpg"):
     put(img, M / "res/drawable-nodpi")
 put("SoliHome.kt", J / "ui/home")
 put("WsnetStub.kt", M / "java/com/wsnet/lib")
+put("SoliAether.kt", J / "ui/home")
+put("TProxyService.kt", M / "java/com/najishab/aether/core")
+assert (M / "jniLibs/arm64-v8a/libaether.so").exists(), "patch failed: Aether core not downloaded"
+edit(M / "AndroidManifest.xml", "</application>",
+     '''    <service
+            android:name="com.mlmvpn.scanner.ui.home.SoliAetherService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn" />
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+    </application>''')
 
 # home screen, name, version
 edit(J / "ui/home/HomeScreen.kt", r"(?m)^fun HomeScreen\(", "internal fun BoardHomeScreen(", True)
