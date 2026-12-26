@@ -28,6 +28,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Get Aether core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName -q '[.[].tagName | select(startswith("aether-"))][0]')
+          gh release download "$TAG" --repo "${{ github.repository }}" -p jniLibs-arm64.zip -D /tmp
+          unzip -n /tmp/jniLibs-arm64.zip -d app/src/main/
       - name: Apply SoliVPN design
         run: |
           mkdir -p app/libs
