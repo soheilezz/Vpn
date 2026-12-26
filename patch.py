@@ -22,6 +22,7 @@ put("SoliHome.kt", J / "ui/home")
 put("WsnetStub.kt", M / "java/com/wsnet/lib")
 put("SoliAether.kt", J / "ui/home")
 put("SoliSmart.kt", J / "ui/home")
+put("SoliResolvers.kt", J / "ui/home")
 put("TProxyService.kt", M / "java/com/najishab/aether/core")
 assert (M / "jniLibs/arm64-v8a/libaether.so").exists(), "patch failed: Aether core not downloaded"
 edit(M / "AndroidManifest.xml", "</application>",

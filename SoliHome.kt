@@ -89,6 +89,8 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
             .distinctBy { it.id }
             .filterNot { it.id == "store" || it.id == "windscribe" }
     }
+    var resolvers by remember { mutableStateOf(false) }
+    if (resolvers) SoliResolverDialog { resolvers = false }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0907))) {
         Image(painterResource(R.drawable.soli_page), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Column(Modifier.fillMaxSize().padding(top = LocalSystemTopPadding.current, bottom = LocalSystemBottomPadding.current)) {
@@ -97,6 +99,10 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
                 color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Black,
                 modifier = Modifier.clickable(onClick = onBack).padding(20.dp),
             )
+            RetroButton(
+                tr("📡 اسکنر ریزالور", "📡 Resolver scanner"), Neon, 16.sp,
+                Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 6.dp).height(48.dp),
+            ) { resolvers = true }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 items(apps.size, key = { apps[it].id }) { i ->
                     val app = apps[i]
