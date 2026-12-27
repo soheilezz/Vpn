@@ -34,7 +34,13 @@ jobs:
         run: |
           TAG=$(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName -q '[.[].tagName | select(startswith("aether-"))][0]')
           gh release download "$TAG" --repo "${{ github.repository }}" -p jniLibs-arm64.zip -D /tmp
-          unzip -n /tmp/jniLibs-arm64.zip -d app/src/main/
+          unzip -o /tmp/jniLibs-arm64.zip -d /tmp/ae
+          L=app/src/main/jniLibs/arm64-v8a
+          mkdir -p $L
+          echo "--- libs in the source"; ls -l $L
+          cp /tmp/ae/jniLibs/arm64-v8a/libaether.so $L/libsoliaether.so
+          cp -n /tmp/ae/jniLibs/arm64-v8a/*.so $L/ || true
+          rm -f /tmp/jniLibs-arm64.zip
       - name: Apply SoliVPN design
         run: |
           mkdir -p app/libs
@@ -58,4 +64,6 @@ jobs:
           APK=$(find app/build/outputs/apk -name "*arm64-v8a*.apk" | head -n 1)
           [ -z "$APK" ] && APK=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
           cp "$APK" SoliVPN-arm64.apk
-          gh release create "solivpn-${{ github.run_number }}" SoliVPN-arm64.apk --repo "${{ github.repository }}" --title "SoliVPN ${{ github.run_number }}" --notes "Based on mlmvpn/mlmvpn_android v1.2.49 (GPL-3.0, original work by mlmvpn)"
+          echo "Based on mlmvpn/mlmvpn_android v1.2.49 (GPL-3.0); Aether (AGPL-3.0)" > notes.txt
+          unzip -l SoliVPN-arm64.apk | awk '/lib\/arm64-v8a\//{n=split($4,p,"/"); print "- " p[n]}' | sort >> notes.txt
+          gh release create "solivpn-${{ github.run_number }}" SoliVPN-arm64.apk --repo "${{ github.repository }}" --title "SoliVPN ${{ github.run_number }}" --notes-file notes.txt
