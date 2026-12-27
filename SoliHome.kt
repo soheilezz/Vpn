@@ -111,6 +111,14 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
                 if (com.mlmvpn.scanner.CrashReporter.reportCount() > 0) com.mlmvpn.scanner.CrashReporter.share(context)
                 else android.widget.Toast.makeText(context, tr("گزارشی ثبت نشده", "No report saved"), android.widget.Toast.LENGTH_SHORT).show()
             }
+            var logs by remember { mutableStateOf(false) }
+            var proxies by remember { mutableStateOf(false) }
+            if (logs) SoliLogsDialog { logs = false }
+            if (proxies) SoliProxyDialog { proxies = false }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RetroButton(tr("✈ پروکسی رایگان", "✈ Free proxy"), Neon, 15.sp, Modifier.weight(1f).height(46.dp)) { proxies = true }
+                RetroButton(tr("🧾 گزارش‌ها", "🧾 Logs"), Gold, 15.sp, Modifier.weight(1f).height(46.dp)) { logs = true }
+            }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 items(apps.size, key = { apps[it].id }) { i ->
                     val app = apps[i]

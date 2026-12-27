@@ -23,8 +23,14 @@ put("WsnetStub.kt", M / "java/com/wsnet/lib")
 put("SoliAether.kt", J / "ui/home")
 put("SoliSmart.kt", J / "ui/home")
 put("SoliResolvers.kt", J / "ui/home")
+put("SoliExtras.kt", J / "ui/home")
 put("TProxyService.kt", M / "java/com/najishab/aether/core")
-assert (M / "jniLibs/arm64-v8a/libaether.so").exists(), "patch failed: Aether core not downloaded"
+assert (M / "jniLibs/arm64-v8a/libsoliaether.so").exists(), "patch failed: Aether core not downloaded"
+
+# stopping a core that never loaded must not crash the app
+engine = M / "java/com/mlmvpn/core/tunnel/TunnelEngine.kt"
+edit(engine, "fun stop(): Int {", "fun stop(): Int {\n        if (!isAvailable) return 0")
+edit(engine, "fun stopForProbe(): Int = nativeStop()", "fun stopForProbe(): Int = if (isAvailable) nativeStop() else 0")
 edit(M / "AndroidManifest.xml", "</application>",
      '''    <service
             android:name="com.mlmvpn.scanner.ui.home.SoliAetherService"

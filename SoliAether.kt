@@ -123,7 +123,7 @@ class SoliAetherService : VpnService() {
     }
 
     private fun start(protocol: String) {
-        val bin = File(applicationInfo.nativeLibraryDir, "libaether.so")
+        val bin = File(applicationInfo.nativeLibraryDir, "libsoliaether.so")
         check(bin.exists()) { "Aether core is missing from this build" }
         val dir = File(filesDir, "aether").apply { mkdirs() }
         val args = mutableListOf(bin.absolutePath)
