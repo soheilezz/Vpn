@@ -98,7 +98,7 @@ class SoliAetherService : VpnService() {
 
     private suspend fun connect() {
         val chosen = SoliAether.protocol(this)
-        val ladder = if (chosen == "auto") listOf("masque", "wireguard", "gool", "masque-h2") else listOf(chosen)
+        val ladder = if (chosen == "auto") listOf("wireguard", "gool", "masque", "masque-h2") else listOf(chosen)
         val timeout = 150_000L
         for (protocol in ladder) {
             cleanup()

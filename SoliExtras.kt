@@ -56,44 +56,74 @@ private fun readLog(): List<String> = runCatching {
     process.inputStream.bufferedReader().readLines()
 }.getOrDefault(emptyList())
 
+private fun crashFiles(c: Context) =
+    java.io.File(c.filesDir, "crashlogs").listFiles { f -> f.isFile && f.name.endsWith(".txt") }?.sortedByDescending { it.lastModified() }.orEmpty()
+
+/** Writes into the public Downloads folder, so the file can be attached anywhere. */
+private fun saveFile(c: Context, text: String) {
+    val ok = android.os.Build.VERSION.SDK_INT >= 29 && runCatching {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "SoliVPN-log-" + System.currentTimeMillis() + ".txt")
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain")
+        }
+        val uri = c.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+        c.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+    }.isSuccess
+    android.widget.Toast.makeText(c, if (ok) tr("در Downloads ذخیره شد", "Saved to Downloads") else tr("ذخیره نشد", "Could not save"), android.widget.Toast.LENGTH_SHORT).show()
+}
+
+private fun lineColor(line: String): Color {
+    val l = line.lowercase()
+    return when {
+        " e/" in l || "error" in l || "failed" in l || "exception" in l || "fatal" in l || "working=false" in l || "no usable" in l -> Color(0xFFFF6B6B)
+        "working=true" in l || "connected" in l && "disconnected" !in l && "not connected" !in l || "success" in l || "established" in l -> Neon
+        else -> Color(0xFFD8D8D8)
+    }
+}
+
 @Composable
 fun SoliLogsDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val list = rememberLazyListState()
+    var crashes by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(crashes) {
+        lines = emptyList()
         while (true) {
-            val fresh = withContext(Dispatchers.IO) { readLog() } +
-                SoliAether.logText().lines().filter { it.isNotBlank() }.map { "Aether  $it" }
+            val fresh = withContext(Dispatchers.IO) {
+                if (crashes) crashFiles(context).take(5).flatMap { listOf("========== " + it.name) + it.readLines() }
+                else readLog() + SoliAether.logText().lines().filter { it.isNotBlank() }.map { "Aether  $it" }
+            }
             val atEnd = !list.canScrollForward
             lines = fresh
-            if (atEnd && fresh.isNotEmpty()) list.scrollToItem(fresh.lastIndex)
+            if (atEnd && !crashes && fresh.isNotEmpty()) list.scrollToItem(fresh.lastIndex)
             delay(2_000)
         }
     }
-    // Very long logs do not fit through the share sheet, so only the tail is sent.
-    fun text() = lines.joinToString("\n").takeLast(60_000)
+    // Very long logs do not fit through the share sheet, so only one end is sent.
+    fun text() = lines.joinToString("\n").let { if (crashes) it.take(60_000) else it.takeLast(60_000) }
     Frame(tr("گزارش‌ها", "Logs") + "  ${lines.size}", onClose) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+            TextButton(onClick = { crashes = false }) { Text(tr("زنده", "Live"), color = if (!crashes) Neon else Color.Gray) }
+            TextButton(onClick = { crashes = true }) { Text(tr("کرش‌ها", "Crashes") + " (${crashFiles(context).size})", color = if (crashes) Neon else Color.Gray) }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { clipboard.setText(AnnotatedString(text())) }) { Text(tr("📋 کپی", "📋 Copy"), color = Neon) }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(text())) }) { Text("📋", fontSize = 20.sp) }
             TextButton(onClick = {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text())
                 context.startActivity(Intent.createChooser(send, null))
-            }) { Text(tr("📤 ارسال", "📤 Share"), color = Neon) }
+            }) { Text("📤", fontSize = 20.sp) }
+            TextButton(onClick = { saveFile(context, lines.joinToString("\n")) }) { Text("💾", fontSize = 20.sp) }
             TextButton(onClick = {
-                runCatching { ProcessBuilder("logcat", "-c").start() }
+                if (crashes) crashFiles(context).forEach { it.delete() }
+                else runCatching { ProcessBuilder("logcat", "-c").start() }
                 lines = emptyList()
-            }) { Text(tr("🗑 پاک کردن", "🗑 Clear"), color = Neon) }
+            }) { Text("🗑", fontSize = 20.sp) }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Color.Black).padding(6.dp), state = list) {
             items(lines) { line ->
-                val color = when {
-                    " E/" in line || "ERROR" in line -> Color(0xFFFF6B6B)
-                    " W/" in line || "WARN" in line -> Gold
-                    else -> Color(0xFFD8D8D8)
-                }
-                Text(line, color = color, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text(line, color = lineColor(line), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -142,7 +172,7 @@ fun SoliProxyDialog(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { update() }
-    Frame(tr("پروکسی رایگان تلگرام", "Free Telegram proxy"), onClose) {
+    Frame(tr("پروکسی تلگرام ۲", "Telegram Proxy 2"), onClose) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("${links.size}  $note", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { update() }) { Text(tr("⟳ به‌روزرسانی", "⟳ Update"), color = Neon) }

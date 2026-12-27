@@ -24,6 +24,23 @@ put("SoliAether.kt", J / "ui/home")
 put("SoliSmart.kt", J / "ui/home")
 put("SoliResolvers.kt", J / "ui/home")
 put("SoliExtras.kt", J / "ui/home")
+put("SoliDns.kt", J / "ui/home")
+edit(M / "AndroidManifest.xml", "</application>",
+     '''    <service
+            android:name="com.mlmvpn.scanner.ui.home.SoliDnsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+    </application>''')
+
+# crash pop-ups are gone; reports are read under Logs
+screen = J / "ui/AppScreen.kt"
+edit(screen, "if (crashNotice && !proxyWarn", "if (false && crashNotice && !proxyWarn")
+edit(screen, "if (crashOffer && !crashNotice", "if (false && crashOffer && !crashNotice")
+edit(J / "ui/CloudTab.kt", 'title = "MLM",', 'title = "Soli",')
 put("TProxyService.kt", M / "java/com/najishab/aether/core")
 assert (M / "jniLibs/arm64-v8a/libsoliaether.so").exists(), "patch failed: Aether core not downloaded"
 
@@ -128,6 +145,26 @@ edit(dial, "    Box(modifier = modifier, contentAlignment = Alignment.Center) {\
 for f in list(J.rglob("*.kt")) + list(M.glob("res/values*/strings.xml")):
     x = f.read_text(encoding="utf-8")
     y = re.sub(r"MLM (Scout|Gateway)", r"Soli \1", x).replace("MLM VPN crash report", "SoliVPN crash report")
+    if y != x:
+        f.write_text(y, encoding="utf-8")
+# any remaining MLM in text people read; identifiers, keys and addresses are left alone
+def brand(text):
+    return re.sub(r"\bMLM\b", "Soli", re.sub(r"\bMLM[ -]?VPN\b", "SoliVPN", text))
+
+def in_literal(m):
+    t = m[0]
+    if " " not in t or "://" in t or "mlmvpn." in t:
+        return t
+    return brand(t)
+
+for f in J.rglob("*.kt"):
+    x = f.read_text(encoding="utf-8")
+    y = re.sub(r'"(?:[^"\\\n]|\\.)*"', in_literal, x)
+    if y != x:
+        f.write_text(y, encoding="utf-8")
+for f in M.glob("res/values*/strings.xml"):
+    x = f.read_text(encoding="utf-8")
+    y = re.sub(r">([^<]*)<", lambda m: ">" + brand(m[1]) + "<", x)
     if y != x:
         f.write_text(y, encoding="utf-8")
 print("SoliVPN patches applied")

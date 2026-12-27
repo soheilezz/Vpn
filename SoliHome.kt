@@ -9,7 +9,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,7 +60,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Neon = Color(0xFF46FF98)
+private val DefaultNeon = Color(0xFF46FF98)
+/** The accent the user picked; every live green on these screens follows it. */
+private var Neon by mutableStateOf(DefaultNeon)
 private val Gold = Color(0xFFF0B354)
 private val Rust = Color(0xFF6B5033)
 private const val ART_W = 841f
@@ -73,6 +79,8 @@ fun HomeScreen(
     onOpenUpdate: () -> Unit = {},
     onOpenSetting: (String) -> Unit = {},
 ) {
+    val saved = LocalContext.current.getSharedPreferences("soli", android.content.Context.MODE_PRIVATE)
+    LaunchedEffect(Unit) { Neon = Color(saved.getInt("accent", DefaultNeon.toArgb())) }
     var tools by rememberSaveable { mutableStateOf(false) }
     if (tools) {
         BackHandler { tools = false }
@@ -87,10 +95,18 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
     val apps = remember {
         (HomeDestinations.GRID_DEFAULT + HomeDestinations.DOCK)
             .distinctBy { it.id }
-            .filterNot { it.id == "store" || it.id == "windscribe" || it.id == com.mlmvpn.scanner.chat.MlmChat.TILE_ID }
+            .filterNot { it.id == "widgetstudio" || it.id == "store" || it.id == "windscribe" || it.id == com.mlmvpn.scanner.chat.MlmChat.TILE_ID }
     }
-    var resolvers by remember { mutableStateOf(false) }
-    if (resolvers) SoliResolverDialog { resolvers = false }
+    val context = LocalContext.current
+    var open by remember { mutableStateOf<String?>(null) }
+    val close = { open = null }
+    when (open) {
+        "resolver" -> SoliResolverDialog(close)
+        "proxy" -> SoliProxyDialog(close)
+        "logs" -> SoliLogsDialog(close)
+        "dns" -> SoliDnsDialog(close)
+        "color" -> AccentChooser(close)
+    }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0907))) {
         Image(painterResource(R.drawable.soli_page), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Column(Modifier.fillMaxSize().padding(top = LocalSystemTopPadding.current, bottom = LocalSystemBottomPadding.current)) {
@@ -99,27 +115,32 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
                 color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Black,
                 modifier = Modifier.clickable(onClick = onBack).padding(20.dp),
             )
-            RetroButton(
-                tr("📡 اسکنر ریزالور", "📡 Resolver scanner"), Neon, 16.sp,
-                Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 6.dp).height(48.dp),
-            ) { resolvers = true }
-            val context = LocalContext.current
-            RetroButton(
-                tr("📋 ارسال گزارش خرابی", "📋 Share crash report"), Gold, 15.sp,
-                Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 4.dp).height(44.dp),
-            ) {
-                if (com.mlmvpn.scanner.CrashReporter.reportCount() > 0) com.mlmvpn.scanner.CrashReporter.share(context)
-                else android.widget.Toast.makeText(context, tr("گزارشی ثبت نشده", "No report saved"), android.widget.Toast.LENGTH_SHORT).show()
-            }
-            var logs by remember { mutableStateOf(false) }
-            var proxies by remember { mutableStateOf(false) }
-            if (logs) SoliLogsDialog { logs = false }
-            if (proxies) SoliProxyDialog { proxies = false }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RetroButton(tr("✈ پروکسی رایگان", "✈ Free proxy"), Neon, 15.sp, Modifier.weight(1f).height(46.dp)) { proxies = true }
-                RetroButton(tr("🧾 گزارش‌ها", "🧾 Logs"), Gold, 15.sp, Modifier.weight(1f).height(46.dp)) { logs = true }
-            }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                val extras = listOf(
+                    Triple("dns", "🎮", tr("DNS بازی", "Game DNS")),
+                    Triple("proxy", "✈️", tr("پروکسی تلگرام ۲", "Telegram Proxy 2")),
+                    Triple("resolver", "📡", tr("ریزالور", "Resolver")),
+                    Triple("logs", "🧾", tr("گزارش‌ها", "Logs")),
+                    Triple("color", "🎨", tr("رنگ", "Colour")),
+                )
+                items(extras.size, key = { extras[it].first }) { i ->
+                    val (id, icon, label) = extras[i]
+                    Column(
+                        Modifier
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xD914110D))
+                            .border(1.5.dp, Neon, RoundedCornerShape(18.dp))
+                            .clickable { open = id }
+                            .padding(vertical = 14.dp, horizontal = 4.dp)
+                            .fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) { Text(icon, fontSize = 30.sp) }
+                        Spacer(Modifier.height(8.dp))
+                        Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 items(apps.size, key = { apps[it].id }) { i ->
                     val app = apps[i]
                     Column(
@@ -143,6 +164,7 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
     val context = LocalContext.current
@@ -175,9 +197,21 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
         val method = conn.method
         if ((conn.up || conn.busy) && method != null && engines.any { it.id == method }) select(method)
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
-        (engines.indexOfFirst { it.id == selectedId } + 1).coerceAtLeast(0),
-    )
+    var order by remember {
+        val kept = prefs.getString("engine_order", "")!!.split(',').filter { it.isNotBlank() }
+        val all = listOf("aether") + engines.map { it.id }
+        mutableStateOf(kept.filter { it in all } + all.filterNot { it in kept })
+    }
+    fun move(id: String, to: Int) {
+        val next = order.toMutableList()
+        next.remove(id)
+        next.add(to.coerceIn(0, next.size), id)
+        order = next
+        prefs.edit().putString("engine_order", next.joinToString(",")).apply()
+    }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    val results by SoliSmart.results.collectAsState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(order.indexOf(selectedId).coerceAtLeast(0))
     val aether by SoliAether.state.collectAsState()
     val isAether = selectedId == "aether"
     val up = conn.up || aether.up
@@ -328,45 +362,62 @@ private fun SoliHome(onOpen: (HomeApp) -> Unit, onShowAll: () -> Unit) {
                     Box(Modifier.at(570, 328, 745, 370), contentAlignment = Alignment.Center) {
                         Text("VPN ENGINES", color = Gold, fontSize = text(22f), fontWeight = FontWeight.Bold, maxLines = 1)
                     }
-                    // Only this list scrolls, inside its frame.
+                    // Only this list scrolls, inside its frame. Long-press a row to move it.
                     LazyColumn(Modifier.at(516, 408, 780, 1322), state = listState, verticalArrangement = Arrangement.spacedBy(u * 12)) {
-                        item(key = "aether") {
+                        items(order, key = { it }) { id ->
+                            val app = engines.firstOrNull { it.id == id }
+                            if (app == null && id != "aether") return@items
+                            val sel = selectedId == id
                             val shape = RoundedCornerShape(u * 22)
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(u * 112)
-                                    .clip(shape)
-                                    .background(Brush.verticalGradient(if (isAether) listOf(Color(0xFF155532), Color(0xFF07190F)) else listOf(Color(0xFF2A241C), Color(0xFF0E0C09))))
-                                    .border(u * 3, if (isAether) Neon else Rust, shape)
-                                    .clickable { select("aether") }
-                                    .padding(horizontal = u * 14),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AetherBadge(u * 76, text(44f))
-                                Spacer(Modifier.width(u * 14))
-                                Text("Aether", color = Color.White, fontSize = text(25f), maxLines = 1)
-                            }
-                        }
-                        items(engines, key = { it.id }) { app ->
-                            val sel = !isAether && app.id == selected.id
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(u * 112)
-                                    .clip(RoundedCornerShape(u * 22))
-                                    .background(Brush.verticalGradient(if (sel) listOf(Color(0xFF155532), Color(0xFF07190F)) else listOf(Color(0xFF2A241C), Color(0xFF0E0C09))))
-                                    .border(u * 3, if (sel) Neon else Rust, RoundedCornerShape(u * 22))
-                                    .clickable { select(app.id) }
-                                    .padding(horizontal = u * 14),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AppIconTile(app = app, size = u * 76, connected = conn.up && conn.method == app.id)
-                                Spacer(Modifier.width(u * 14))
-                                Text(stringResource(app.labelRes), color = Color.White, fontSize = text(25f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(u * 112)
+                                        .clip(shape)
+                                        .background(Brush.verticalGradient(if (sel) listOf(lerp(Neon, Color.Black, 0.65f), lerp(Neon, Color.Black, 0.9f)) else listOf(Color(0xFF2A241C), Color(0xFF0E0C09))))
+                                        .border(u * 3, if (sel) Neon else Rust, shape)
+                                        .combinedClickable(onClick = { select(id) }, onLongClick = { menuFor = id })
+                                        .padding(horizontal = u * 14),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (app == null) AetherBadge(u * 76, text(44f))
+                                    else AppIconTile(app = app, size = u * 76, connected = conn.up && conn.method == id)
+                                    Spacer(Modifier.width(u * 14))
+                                    Column {
+                                        Text(if (app == null) "Aether" else stringResource(app.labelRes), color = Color.White, fontSize = text(25f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        results[id]?.let { r ->
+                                            Text(r, color = if (r.startsWith("✔")) Neon else Color(0xFFFF6B6B), fontSize = text(22f), maxLines = 1)
+                                        }
+                                    }
+                                }
+                                androidx.compose.material3.DropdownMenu(expanded = menuFor == id, onDismissRequest = { menuFor = null }) {
+                                    listOf(
+                                        tr("⤒ ببر بالای لیست", "Move to top") to 0,
+                                        tr("↑ یکی بالا", "Move up") to order.indexOf(id) - 1,
+                                        tr("↓ یکی پایین", "Move down") to order.indexOf(id) + 1,
+                                    ).forEach { (label, to) ->
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = { move(id, to); menuFor = null },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                    // The frame's handle, drawn live so it follows the list.
+                    val info = listState.layoutInfo
+                    val hidden = (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
+                    val part = when {
+                        !listState.canScrollBackward -> 0f
+                        !listState.canScrollForward -> 1f
+                        else -> (listState.firstVisibleItemIndex.toFloat() / hidden).coerceIn(0f, 1f)
+                    }
+                    Box(
+                        Modifier.offset(u * 793, u * (422 + part * 420)).size(u * 9, u * 120)
+                            .clip(CircleShape).background(Neon),
+                    )
 
                     // Selected engine: connect, or open its own real settings page
                     Column(Modifier.at(72, 1402, 790, 1678), verticalArrangement = Arrangement.SpaceBetween) {
@@ -444,6 +495,35 @@ private fun AetherChooser(onClose: () -> Unit) {
 }
 
 @Composable
+private fun AccentChooser(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val colors = listOf(DefaultNeon, Color(0xFF38E1FF), Color(0xFF4F8CFF), Color(0xFFB57BFF), Color(0xFFFF5FA2), Color(0xFFFF6B4A), Color(0xFFFFC233), Color(0xFFF2F2F2))
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF14110D)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(tr("رنگ برنامه", "Accent colour"), color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            colors.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    row.forEach { c ->
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(c)
+                                .border(3.dp, if (c == Neon) Color.White else Color.Transparent, CircleShape)
+                                .clickable {
+                                    Neon = c
+                                    context.getSharedPreferences("soli", android.content.Context.MODE_PRIVATE).edit().putInt("accent", c.toArgb()).apply()
+                                    onClose()
+                                },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Line(label: String, value: String, size: TextUnit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Gold, fontSize = size, maxLines = 1)
@@ -487,7 +567,7 @@ private fun Globe(live: Boolean, modifier: Modifier) {
     Canvas(modifier) {
         val r = size.minDimension * 0.42f
         val line = Stroke(size.minDimension * 0.012f)
-        drawCircle(Color(0xFF0F5B33), r)
+        drawCircle(lerp(Neon, Color.Black, 0.65f), r)
         drawCircle(Neon, r, style = line)
         // Meridians sweeping across the face read as the globe turning.
         for (i in 0 until 6) {
@@ -516,12 +596,13 @@ private fun Wave(live: Boolean, modifier: Modifier) {
     LaunchedEffect(live) {
         while (live) withFrameNanos { shift = (it / 3_000_000_000.0 % 1.0).toFloat() }
     }
+    val tint = if (Neon == DefaultNeon) null else androidx.compose.ui.graphics.ColorFilter.tint(Neon, androidx.compose.ui.graphics.BlendMode.Color)
     Canvas(modifier.alpha(if (live) 1f else 0.4f)) {
         val tile = size.height * image.width / image.height
         var x = -shift * tile
         while (x < size.width) {
             translate(left = x) {
-                drawImage(image, dstSize = IntSize(tile.toInt() + 1, size.height.toInt()))
+                drawImage(image, dstSize = IntSize(tile.toInt() + 1, size.height.toInt()), colorFilter = tint)
             }
             x += tile
         }

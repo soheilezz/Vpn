@@ -16,6 +16,8 @@ object SoliSmart {
     /** Non-null while searching or after a failed search. */
     val note = MutableStateFlow<String?>(null)
     val running = MutableStateFlow(false)
+    /** What happened to each engine in the last search, shown beside its name. */
+    val results = MutableStateFlow<Map<String, String>>(emptyMap())
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
@@ -59,7 +61,12 @@ object SoliSmart {
                     while (WidgetLive.conn.value.let { it.up || it.busy } || SoliAether.state.value.let { it.up || it.busy }) delay(300)
                 }
                 delay(800)
-                if (attempt(c, id)) {
+                val begun = System.currentTimeMillis()
+                val ok = attempt(c, id)
+                val seconds = (System.currentTimeMillis() - begun) / 1000
+                results.value = results.value + (id to if (ok) "✔ ${seconds}s" else "✗")
+                if (ok) {
+                    android.widget.Toast.makeText(c, tr("✔ وصل شد با ", "✔ Connected with ") + id, android.widget.Toast.LENGTH_LONG).show()
                     prefs.edit().putString(key, id).apply()
                     note.value = null
                     running.value = false
@@ -69,6 +76,7 @@ object SoliSmart {
             }
             stopAll(c)
             note.value = tr("هیچ‌کدام وصل نشد", "Nothing connected")
+            android.widget.Toast.makeText(c, tr("هیچ موتوری وصل نشد", "No engine connected"), android.widget.Toast.LENGTH_LONG).show()
             running.value = false
         }
     }
