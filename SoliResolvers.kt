@@ -3,6 +3,7 @@ package com.mlmvpn.scanner.ui.home
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -128,6 +129,17 @@ fun SoliResolverDialog(onClose: () -> Unit) {
     var status by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf(emptyList<Pair<String, Long>>()) }
+    var chosen by remember { mutableStateOf<DnsEntry?>(null) }
+    val consent = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { res -> if (res.resultCode == android.app.Activity.RESULT_OK) chosen?.let { SoliDns.start(context, it) } }
+    fun useAsDns(ip: String) {
+        val entry = DnsEntry(ip, ip, ip)
+        chosen = entry
+        val prepare = runCatching { android.net.VpnService.prepare(context) }.getOrNull()
+        if (prepare != null) runCatching { consent.launch(prepare) } else SoliDns.start(context, entry)
+        android.widget.Toast.makeText(context, "DNS: $ip", android.widget.Toast.LENGTH_SHORT).show()
+    }
     val gold = Color(0xFFF0B354)
     val neon = Color(0xFF46FF98)
     val shape = RoundedCornerShape(24.dp)
@@ -170,6 +182,10 @@ fun SoliResolverDialog(onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(ip, color = Color.White, fontSize = 14.sp)
                         Text("$ms ms", color = neon, fontSize = 14.sp)
+                        Text(
+                            tr("استفاده DNS", "Use as DNS"), color = gold, fontSize = 13.sp,
+                            modifier = Modifier.clickable { useAsDns(ip.substringBefore(' ')) },
+                        )
                     }
                 }
             }

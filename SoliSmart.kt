@@ -21,7 +21,10 @@ object SoliSmart {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
-    private val order = listOf("warp", "masque", "psiphon", "lantern", "aether", "warp_on_warp", "nodes", "geph", "tor")
+    private val order = listOf(
+        "warp", "aether", "psiphon", "lantern", "nodes", "masque", "warp_on_warp", "wireguard", "geph", "tor", "proton",
+        "amnezia", "urnetwork", "quick", "mae", "flux", "fenix", "github", "vpngate", "outline", "openvpn", "npv",
+    )
 
     private fun network(c: Context): String {
         val cm = c.getSystemService(ConnectivityManager::class.java)
@@ -87,7 +90,7 @@ object SoliSmart {
             if (aether) SoliAether.start(c) else WidgetConnectService.start(c, id, null)
         }.isSuccess
         if (!started) return false
-        val limit = if (aether) 180_000L else 45_000L
+        val limit = if (aether) 180_000L else 35_000L
         val begin = System.currentTimeMillis()
         while (System.currentTimeMillis() - begin < limit) {
             delay(1_000)

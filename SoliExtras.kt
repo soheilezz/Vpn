@@ -82,11 +82,11 @@ private fun lineColor(line: String): Color {
 }
 
 @Composable
-fun SoliLogsDialog(onClose: () -> Unit) {
+fun SoliLogsDialog(startWithCrashes: Boolean = false, onClose: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val list = rememberLazyListState()
-    var crashes by remember { mutableStateOf(false) }
+    var crashes by remember { mutableStateOf(startWithCrashes) }
     var lines by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(crashes) {
         lines = emptyList()
@@ -152,6 +152,16 @@ private fun fetchProxies(c: Context): List<String> {
     return emptyList()
 }
 
+/** Time to open a TCP connection to the proxy, or -1. It does not prove the proxy itself works. */
+private fun reach(link: String): Long = runCatching {
+    val uri = Uri.parse(link)
+    val start = System.nanoTime()
+    java.net.Socket().use {
+        it.connect(java.net.InetSocketAddress(uri.getQueryParameter("server")!!, uri.getQueryParameter("port")!!.toInt()), 3000)
+    }
+    (System.nanoTime() - start) / 1_000_000
+}.getOrDefault(-1L)
+
 @Composable
 fun SoliProxyDialog(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -171,10 +181,31 @@ fun SoliProxyDialog(onClose: () -> Unit) {
             note = if (fresh.isEmpty()) tr("دریافت نشد؛ یک بار با VPN امتحان کنید", "Could not load; try once with the VPN on") else ""
         }
     }
+    var pings by remember { mutableStateOf(emptyMap<String, Long>()) }
+    var pinging by remember { mutableStateOf(false) }
+    fun ping() {
+        pinging = true
+        pings = emptyMap()
+        scope.launch {
+            val gate = kotlinx.coroutines.sync.Semaphore(16)
+            links.map { link ->
+                launch {
+                    gate.acquire()
+                    val ms = withContext(Dispatchers.IO) { reach(link) }
+                    gate.release()
+                    pings = pings + (link to ms)
+                }
+            }.joinAll()
+            // Fastest first; the ones that did not answer go to the bottom.
+            links = links.sortedBy { pings[it]?.takeIf { ms -> ms >= 0 } ?: Long.MAX_VALUE }
+            pinging = false
+        }
+    }
     LaunchedEffect(Unit) { update() }
     Frame(tr("پروکسی تلگرام ۲", "Telegram Proxy 2"), onClose) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("${links.size}  $note", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton(enabled = !pinging, onClick = { ping() }) { Text(tr("⚡ پینگ", "⚡ Ping"), color = Gold) }
             TextButton(onClick = { update() }) { Text(tr("⟳ به‌روزرسانی", "⟳ Update"), color = Neon) }
         }
         Text(
@@ -187,7 +218,12 @@ fun SoliProxyDialog(onClose: () -> Unit) {
                 Column(
                     Modifier.fillMaxWidth().border(1.dp, Color(0xFF6B5033), RoundedCornerShape(14.dp)).padding(10.dp),
                 ) {
-                    Text("${uri.getQueryParameter("server")}:${uri.getQueryParameter("port")}", color = Color.White, fontSize = 13.sp, maxLines = 1)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${uri.getQueryParameter("server")}:${uri.getQueryParameter("port")}", color = Color.White, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        pings[link]?.let { ms ->
+                            Text(if (ms >= 0) "$ms ms" else "✗", color = if (ms >= 0) Neon else Color(0xFFFF6B6B), fontSize = 13.sp)
+                        }
+                    }
                     Row {
                         TextButton(onClick = {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

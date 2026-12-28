@@ -54,6 +54,21 @@ object SoliDns {
         DnsEntry("Quad9", "9.9.9.9", "149.112.112.112"),
         DnsEntry("AdGuard", "94.140.14.14", "94.140.15.15"),
         DnsEntry("OpenDNS", "208.67.222.222", "208.67.220.220"),
+        DnsEntry("Shelter", "94.103.125.157", "94.103.125.158"),
+        DnsEntry("Shelter 2", "185.86.136.241", "185.86.136.242"),
+        DnsEntry("Vanilla", "10.202.10.100", "10.202.10.101"),
+        DnsEntry("Mokhaberat (DCI)", "217.218.127.127", "217.218.155.155"),
+        DnsEntry("IRANET", "194.225.152.10", "194.225.152.12"),
+        DnsEntry("CleanBrowsing", "185.228.168.9", "185.228.169.9"),
+        DnsEntry("Control D", "76.76.2.0", "76.76.10.0"),
+        DnsEntry("DNS.SB", "185.222.222.222", "45.11.45.11"),
+        DnsEntry("Yandex", "77.88.8.8", "77.88.8.1"),
+        DnsEntry("Comodo", "8.26.56.26", "8.20.247.20"),
+        DnsEntry("Verisign", "64.6.64.6", "64.6.65.6"),
+        DnsEntry("Level3", "4.2.2.1", "4.2.2.2"),
+        DnsEntry("Neustar", "156.154.70.1", "156.154.71.1"),
+        DnsEntry("NextDNS", "45.90.28.0", "45.90.30.0"),
+        DnsEntry("AliDNS", "223.5.5.5", "223.6.6.6"),
     )
 
     fun custom(c: Context): DnsEntry? {

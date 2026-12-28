@@ -105,7 +105,6 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
         "proxy" -> SoliProxyDialog(close)
         "logs" -> SoliLogsDialog(close)
         "dns" -> SoliDnsDialog(close)
-        "color" -> AccentChooser(close)
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0907))) {
         Image(painterResource(R.drawable.soli_page), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -121,7 +120,6 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
                     Triple("proxy", "✈️", tr("پروکسی تلگرام ۲", "Telegram Proxy 2")),
                     Triple("resolver", "📡", tr("ریزالور", "Resolver")),
                     Triple("logs", "🧾", tr("گزارش‌ها", "Logs")),
-                    Triple("color", "🎨", tr("رنگ", "Colour")),
                 )
                 items(extras.size, key = { extras[it].first }) { i ->
                     val (id, icon, label) = extras[i]
@@ -483,14 +481,37 @@ private fun AetherChooser(onClose: () -> Unit) {
                     onClose()
                 }
             }
-            RetroButton(tr("📋 ارسال لاگ Aether", "📋 Share Aether log"), Gold, 14.sp, Modifier.fillMaxWidth().height(44.dp)) {
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                    .setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT, SoliAether.logText().ifBlank { "empty" })
-                context.startActivity(android.content.Intent.createChooser(send, null))
-            }
             Text(tr("از اتصال بعدی اعمال می‌شود", "Applies on the next connect"), color = Color.White, fontSize = 12.sp)
         }
+    }
+}
+
+/** Settings > Display: the accent colour. */
+@Composable
+fun SoliColourRow() {
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) AccentChooser { choosing = false }
+    SoliSettingsLine("🎨", tr("رنگ برنامه", "App colour")) { choosing = true }
+}
+
+/** Settings > About: saved crash reports, opened in Logs. */
+@Composable
+fun SoliCrashRow() {
+    var showing by remember { mutableStateOf(false) }
+    if (showing) SoliLogsDialog(startWithCrashes = true) { showing = false }
+    SoliSettingsLine("🧾", tr("گزارش کرش‌ها", "Crash logs")) { showing = true }
+}
+
+@Composable
+private fun SoliSettingsLine(icon: String, title: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(icon, fontSize = 22.sp)
+        Spacer(Modifier.width(14.dp))
+        Text(title, color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text("›", color = Gold, fontSize = 22.sp)
     }
 }
 

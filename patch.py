@@ -167,4 +167,21 @@ for f in M.glob("res/values*/strings.xml"):
     y = re.sub(r">([^<]*)<", lambda m: ">" + brand(m[1]) + "<", x)
     if y != x:
         f.write_text(y, encoding="utf-8")
+# Settings: crash logs under About, colour under Display
+edit(settings, r"(?s)val reportCount = remember \{ com\.mlmvpn\.scanner\.CrashReporter\.reportCount\(\) \}\s*SettingsRow\(.*?\)\.show\(\)\s*\},\s*\)",
+     "com.mlmvpn.scanner.ui.home.SoliCrashRow()", True)
+edit(settings, r"(onClick = \{ push\(P_DISPLAY\) \},\s*\))",
+     r"\1\n                Separator()\n                com.mlmvpn.scanner.ui.home.SoliColourRow()", True)
+
+# run at the screen's highest refresh rate
+edit(main, "super.onCreate(savedInstanceState)", '''super.onCreate(savedInstanceState)
+        runCatching {
+            @Suppress("DEPRECATION")
+            val screen = windowManager.defaultDisplay
+            val current = screen.mode
+            screen.supportedModes
+                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+                ?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
+        }''')
 print("SoliVPN patches applied")
