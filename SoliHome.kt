@@ -103,7 +103,7 @@ private fun AllTools(onOpen: (HomeApp) -> Unit, onBack: () -> Unit) {
     when (open) {
         "resolver" -> SoliResolverDialog(close)
         "proxy" -> SoliProxyDialog(close)
-        "logs" -> SoliLogsDialog(close)
+        "logs" -> SoliLogsDialog(onClose = close)
         "dns" -> SoliDnsDialog(close)
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0907))) {
